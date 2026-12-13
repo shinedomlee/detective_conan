@@ -1,0 +1,9 @@
+schemaVersion: 1
+id: CB1
+title: Casebook 1 — Skyport Airport
+rank: R1
+setting: airport
+cases:
+  - id: CB1-01
+    order: 1
+    file: cb1-01-lost-boarding-pass.case.md

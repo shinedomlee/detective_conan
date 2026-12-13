@@ -1,0 +1,38 @@
+schemaVersion: 1
+actors:
+  watson:
+    id: watson
+    name: Watson
+    role: Mentor detective
+    poses: [neutral, thinking, pointing, happy, surprised]
+    voiceHint: en-GB
+  hasty:
+    id: hasty
+    name: Inspector Hasty
+    role: Comic rival detective
+    poses: [neutral, pointing, surprised, embarrassed]
+    voiceHint: en-GB
+  bumble:
+    id: bumble
+    name: Captain Bumble
+    role: Forgetful pilot witness
+    poses: [neutral, confused, thinking]
+    voiceHint: en-GB
+  ali:
+    id: ali
+    name: Ali
+    role: Passenger in red cap
+    poses: [neutral, confused, relieved]
+    voiceHint: en-SG
+  mei:
+    id: mei
+    name: Mei
+    role: Passenger flying to Tokyo
+    poses: [neutral, happy, surprised]
+    voiceHint: en-SG
+  raj:
+    id: raj
+    name: Raj
+    role: Passenger in blue cap
+    poses: [neutral, confused]
+    voiceHint: en-SG

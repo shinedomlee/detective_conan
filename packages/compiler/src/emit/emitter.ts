@@ -1,0 +1,542 @@
+import type {
+  Beat,
+  CaseProgramV1,
+  CompiledWorld,
+  Instruction,
+  ProofSpec,
+  SourceMapEntry,
+} from "@dc/core";
+import type { BodyNodeAst, OutcomeBranchAst } from "../parser/casefileParser.js";
+import type { LinkedCasefile, Registries } from "../passes/linker.js";
+
+function sortKeysDeep(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortKeysDeep);
+  }
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(record).sort()) {
+      const val = record[key];
+      if (val !== undefined) {
+        sorted[key] = sortKeysDeep(val);
+      }
+    }
+    return sorted;
+  }
+  return value;
+}
+
+/**
+ * Produces byte-for-byte deterministic JSON (CC-17).
+ */
+export function canonicalStringify(value: unknown): string {
+  return JSON.stringify(sortKeysDeep(value), null, 2) + "\n";
+}
+
+function getWorldCollections(linked: LinkedCasefile): CompiledWorld["collections"] {
+  const collections: CompiledWorld["collections"] = {};
+  const world = linked.frontmatter.world;
+  if (!world) return collections;
+  for (const [key, val] of Object.entries(world)) {
+    if (key === "shown" || key === "unknown" || key === "truth" || key === "order") continue;
+    if (val && typeof val === "object" && !Array.isArray(val)) {
+      collections[key] = val as Record<string, Record<string, string | number | boolean>>;
+    }
+  }
+  return collections;
+}
+
+export function buildCompiledWorld(
+  linked: LinkedCasefile,
+  addString: (beat: Beat, text: string) => string
+): CompiledWorld | undefined {
+  const fm = linked.frontmatter;
+  if (!fm.world) return undefined;
+
+  const clues: CompiledWorld["clues"] = {};
+  for (const [clueId, clue] of Object.entries(fm.clues ?? {})) {
+    clues[clueId] = {
+      id: clueId,
+      textKey: addString("hook", clue.text),
+      source: clue.source,
+      ...(clue.by !== undefined ? { by: clue.by } : {}),
+      ...(clue.logic !== undefined ? { logic: clue.logic } : {}),
+      ...(clue.reveals !== undefined ? { reveals: [...clue.reveals] } : {}),
+      truthful: clue.truthful !== false,
+    };
+  }
+
+  return {
+    collections: getWorldCollections(linked),
+    shown: [...fm.world.shown],
+    unknowns: { ...fm.world.unknown },
+    truth: { ...fm.world.truth },
+    clues,
+    ...(fm.world.order !== undefined ? { order: [...fm.world.order] } : {}),
+  };
+}
+
+export function emitCaseProgram(
+  linked: LinkedCasefile,
+  proofs: Record<string, ProofSpec>,
+  registries: Registries
+): CaseProgramV1 {
+  const fm = linked.frontmatter;
+  const casePrefix = fm.id.toLowerCase();
+  const strings: Record<string, string> = {};
+  const beatCounters = new Map<Beat, number>();
+
+  function addString(beat: Beat, text: string): string {
+    const nextNum = (beatCounters.get(beat) ?? 0) + 1;
+    beatCounters.set(beat, nextNum);
+    const key = `s.${casePrefix}.${beat}.${String(nextNum).padStart(3, "0")}`;
+    strings[key] = text;
+    return key;
+  }
+
+  const titleKey = addString("hook", fm.title);
+  const world = buildCompiledWorld(linked, addString);
+
+  const program: Instruction[] = [];
+  const labels: Record<string, number> = {};
+  const sourceMap: Record<string, SourceMapEntry> = {};
+  const usedComponents: Record<string, number> = {};
+  const usedScenes = new Set<string>();
+  const accuseCounts = new Map<string, number>();
+  const lowerCast = fm.cast.map((c) => c.toLowerCase());
+  const fallbackActor = lowerCast.includes("watson") ? "watson" : (lowerCast[0] ?? "watson");
+
+  function emit(instr: Instruction, line: number, beat: Beat): number {
+    const pc = program.length;
+    program.push(instr);
+    sourceMap[String(pc)] = { file: linked.file, line, beat };
+    return pc;
+  }
+
+  function recordComponent(componentId: string): void {
+    const [name, verStr] = componentId.split("@");
+    const ver = Number(verStr ?? "1");
+    if (name) {
+      usedComponents[name] = Math.max(usedComponents[name] ?? 0, ver);
+    }
+  }
+
+  function emitOutcomeBranchBody(
+    branch: OutcomeBranchAst,
+    beat: Beat,
+    retryLabel: string,
+    afterLabel: string,
+    isSuccessBranch: boolean
+  ): void {
+    for (const node of branch.body) {
+      emitNode(node, beat);
+    }
+    const lastOp = program[program.length - 1]?.op;
+    if (lastOp !== "goto" && lastOp !== "end" && lastOp !== "return") {
+      emit({ op: "goto", to: isSuccessBranch ? afterLabel : retryLabel }, branch.span.line, beat);
+    }
+  }
+
+  function emitOutcomeHandlers(
+    outcomes: OutcomeBranchAst[],
+    outcomesMap: Record<string, string>,
+    retryLabel: string,
+    afterLabel: string,
+    beat: Beat,
+    line: number,
+    fallbackTraps: Map<string, string>
+  ): void {
+    const correctBranch = outcomes.find((b) => b.kind === "correct");
+    const wrongBranch = outcomes.find((b) => b.kind === "wrong");
+    const trapBranches = outcomes.filter((b) => b.kind === "trap" && b.trapTag);
+
+    const hasBranches = outcomes.length > 0 || fallbackTraps.size > 0;
+    if (!hasBranches) {
+      outcomesMap["else"] = retryLabel;
+      outcomesMap["correct"] = afterLabel;
+      labels[afterLabel] = program.length;
+      return;
+    }
+
+    // Emit non-correct outcome targets after jumping over them on fallthrough
+    const handlerPrefix = retryLabel.replace(/^__retry_/, "__branch_");
+
+    for (const tb of trapBranches) {
+      const tag = tb.trapTag as string;
+      const lbl = `${handlerPrefix}_trap_${tag}`;
+      labels[lbl] = program.length;
+      outcomesMap[`trap:${tag}`] = lbl;
+      // If branch contains a single say/feedback from an actor, emit as feedback when first node is say
+      if (tb.body.length === 1 && tb.body[0]?.kind === "say") {
+        const sayNode = tb.body[0];
+        emit(
+          { op: "feedback", trap: tag, actor: sayNode.actor, textKey: addString(beat, sayNode.text) },
+          sayNode.span.line,
+          beat
+        );
+        emit({ op: "goto", to: retryLabel }, tb.span.line, beat);
+      } else {
+        emitOutcomeBranchBody(tb, beat, retryLabel, afterLabel, false);
+      }
+    }
+
+    // Auto-emit registry default feedback for traps without explicit @on trap
+    for (const [trapTag, defaultText] of [...fallbackTraps.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      if (outcomesMap[`trap:${trapTag}`]) continue;
+      const lbl = `${handlerPrefix}_trap_${trapTag}`;
+      labels[lbl] = program.length;
+      outcomesMap[`trap:${trapTag}`] = lbl;
+      emit(
+        { op: "feedback", trap: trapTag, actor: fallbackActor, textKey: addString(beat, defaultText) },
+        line,
+        beat
+      );
+      emit({ op: "goto", to: retryLabel }, line, beat);
+    }
+
+    if (wrongBranch) {
+      const lbl = `${handlerPrefix}_wrong`;
+      labels[lbl] = program.length;
+      outcomesMap["wrong"] = lbl;
+      outcomesMap["else"] = lbl;
+      emitOutcomeBranchBody(wrongBranch, beat, retryLabel, afterLabel, false);
+    } else {
+      outcomesMap["else"] = retryLabel;
+    }
+
+    if (correctBranch) {
+      const lbl = `${handlerPrefix}_correct`;
+      labels[lbl] = program.length;
+      outcomesMap["correct"] = lbl;
+      emitOutcomeBranchBody(correctBranch, beat, retryLabel, afterLabel, true);
+    } else {
+      outcomesMap["correct"] = afterLabel;
+    }
+
+    labels[afterLabel] = program.length;
+  }
+
+  function emitNode(node: BodyNodeAst, beat: Beat): void {
+    switch (node.kind) {
+      case "label":
+        labels[node.name] = program.length;
+        break;
+      case "scene":
+        usedScenes.add(node.sceneId);
+        emit(
+          node.music !== undefined
+            ? { op: "scene.set", sceneId: node.sceneId, music: node.music }
+            : { op: "scene.set", sceneId: node.sceneId },
+          node.span.line,
+          beat
+        );
+        break;
+      case "enter":
+        emit(
+          node.pose !== undefined
+            ? { op: "actor.enter", actor: node.actor, slot: node.slot, pose: node.pose }
+            : { op: "actor.enter", actor: node.actor, slot: node.slot },
+          node.span.line,
+          beat
+        );
+        break;
+      case "exit":
+        emit({ op: "actor.exit", actor: node.actor }, node.span.line, beat);
+        break;
+      case "pose":
+        emit({ op: "actor.pose", actor: node.actor, pose: node.pose }, node.span.line, beat);
+        break;
+      case "wait":
+        emit(
+          node.ms !== undefined ? { op: "wait", ms: node.ms } : { op: "wait" },
+          node.span.line,
+          beat
+        );
+        break;
+      case "give":
+        emit({ op: "tool.grant", tool: node.tool }, node.span.line, beat);
+        break;
+      case "clue":
+        emit({ op: "clue.add", clueId: node.clueId }, node.span.line, beat);
+        break;
+      case "note":
+        emit(
+          { op: "note.add", id: node.id, textKey: addString(beat, node.text), fixed: node.fixed },
+          node.span.line,
+          beat
+        );
+        break;
+      case "card":
+        emit({ op: "card.award", unitId: node.unitId }, node.span.line, beat);
+        break;
+      case "carry":
+        emit({ op: "carry", textKey: addString(beat, node.text) }, node.span.line, beat);
+        break;
+      case "checkpoint":
+        emit(
+          node.unknownId !== undefined
+            ? { op: "checkpoint", kind: node.checkpointKind, unknownId: node.unknownId }
+            : { op: "checkpoint", kind: node.checkpointKind },
+          node.span.line,
+          beat
+        );
+        break;
+      case "set":
+        emit({ op: "set", name: node.name, expr: node.expr }, node.span.line, beat);
+        break;
+      case "if_goto":
+        emit({ op: "if", condition: node.condition, goto: node.target }, node.span.line, beat);
+        break;
+      case "goto":
+        emit({ op: "goto", to: node.target }, node.span.line, beat);
+        break;
+      case "call":
+        emit({ op: "call", to: node.target }, node.span.line, beat);
+        break;
+      case "return":
+        emit({ op: "return" }, node.span.line, beat);
+        break;
+      case "end_case":
+        emit({ op: "end" }, node.span.line, beat);
+        break;
+      case "say":
+        emit(
+          { op: "say", actor: node.actor, textKey: addString(beat, node.text) },
+          node.span.line,
+          beat
+        );
+        break;
+      case "narrate":
+        emit({ op: "narrate", textKey: addString(beat, node.text) }, node.span.line, beat);
+        break;
+      case "choice": {
+        const rawOpts = (node.rawConfig["options"] as Array<{ text: string; goto: string }>) ?? [];
+        emit(
+          {
+            op: "choice",
+            id: node.id,
+            options: rawOpts.map((opt) => ({
+              textKey: addString(beat, String(opt.text ?? "")),
+              goto: opt.goto,
+            })),
+          },
+          node.span.line,
+          beat
+        );
+        break;
+      }
+      case "demo": {
+        const linkInfo = linked.demoTargets.get(node);
+        const linkedInt = linkInfo ? linked.interactions.get(linkInfo.interactId) : undefined;
+        if (!linkInfo || !linkedInt) break;
+        recordComponent(linkedInt.component);
+        const clonedConfig = extractConfigStrings(linkedInt.component, linkedInt.config, beat, addString);
+        emit(
+          {
+            op: "interact",
+            id: `${linkedInt.id}__demo_${linkInfo.demoItemIndex + 1}`,
+            component: linkedInt.component,
+            ...(linkedInt.pattern !== undefined ? { pattern: linkedInt.pattern } : {}),
+            assesses: [],
+            mode: "demo",
+            demoItemIndex: linkInfo.demoItemIndex,
+            config: clonedConfig,
+            hints: [],
+            outcomes: {},
+          },
+          node.span.line,
+          beat
+        );
+        break;
+      }
+      case "interact": {
+        const linkedInt = linked.interactions.get(node.id);
+        if (!linkedInt) break;
+        recordComponent(linkedInt.component);
+
+        const retryLabel = `__retry_${linkedInt.id}`;
+        const afterLabel = `__after_${linkedInt.id}`;
+        labels[retryLabel] = program.length;
+
+        const clonedConfig = extractConfigStrings(linkedInt.component, linkedInt.config, beat, addString);
+        const hintKeys = [
+          ...linkedInt.hints.slice(0, 2).map((h) => addString(beat, h)),
+          "@worked-item",
+        ];
+
+        const fallbackTraps = new Map<string, string>();
+        if (linkedInt.component === "classify@1") {
+          const items = (linkedInt.config["items"] as Array<{ traps?: Record<string, string> }>) ?? [];
+          for (const item of items) {
+            for (const trapId of Object.values(item.traps ?? {})) {
+              const unitPrefix = trapId.split("-")[0] ?? "";
+              const defFeedback = registries.curriculum.units[unitPrefix]?.traps[trapId]?.defaultFeedback;
+              if (defFeedback) fallbackTraps.set(trapId, defFeedback);
+            }
+          }
+        }
+
+        const outcomesMap: Record<string, string> = {};
+        emit(
+          {
+            op: "interact",
+            id: linkedInt.id,
+            component: linkedInt.component,
+            ...(linkedInt.pattern !== undefined ? { pattern: linkedInt.pattern } : {}),
+            assesses: [...linkedInt.assesses],
+            mode: "play",
+            config: clonedConfig,
+            hints: hintKeys,
+            outcomes: outcomesMap,
+          },
+          node.span.line,
+          beat
+        );
+
+        emitOutcomeHandlers(
+          node.outcomes,
+          outcomesMap,
+          retryLabel,
+          afterLabel,
+          beat,
+          node.span.line,
+          fallbackTraps
+        );
+        break;
+      }
+      case "accuse": {
+        recordComponent("accuse@1");
+        const occ = (accuseCounts.get(node.unknown) ?? 0) + 1;
+        accuseCounts.set(node.unknown, occ);
+        const accuseId = occ === 1 ? `accuse_${node.unknown}` : `accuse_${node.unknown}_${occ}`;
+        const retryLabel = `__retry_${accuseId}`;
+        const afterLabel = `__after_${accuseId}`;
+        labels[retryLabel] = program.length;
+
+        const qText = typeof node.rawConfig["question"] === "string"
+          ? node.rawConfig["question"]
+          : `Who is ${node.unknown}?`;
+        const confidence = node.rawConfig["confidence"] !== false;
+        const allowCantTell = node.rawConfig["allowCantTell"] === true;
+        const outcomesMap: Record<string, string> = {};
+
+        emit(
+          {
+            op: "accuse",
+            id: accuseId,
+            unknown: node.unknown,
+            questionKey: addString(beat, qText),
+            confidence,
+            ...(allowCantTell ? { allowCantTell: true } : {}),
+            outcomes: outcomesMap,
+          },
+          node.span.line,
+          beat
+        );
+
+        emitOutcomeHandlers(
+          node.outcomes,
+          outcomesMap,
+          retryLabel,
+          afterLabel,
+          beat,
+          node.span.line,
+          new Map()
+        );
+        break;
+      }
+    }
+  }
+
+  for (const scene of linked.scenes) {
+    for (const node of scene.nodes) {
+      emitNode(node, scene.beat);
+    }
+  }
+
+  if (program[program.length - 1]?.op !== "end") {
+    const lastScene = linked.scenes[linked.scenes.length - 1];
+    emit({ op: "end" }, lastScene?.span.line ?? 1, lastScene?.beat ?? "carry");
+  }
+
+  return {
+    formatVersion: "0.1",
+    header: {
+      id: fm.id,
+      version: fm.version,
+      titleKey,
+      casebook: fm.casebook,
+      order: fm.order,
+      rank: fm.rank,
+      setting: fm.setting,
+      units: [...fm.units],
+      assesses: [...fm.assesses],
+      minutes: fm.minutes,
+      language: fm.language,
+      languageBound: fm.languageBound ?? fm.units.includes("F3"),
+    },
+    requires: {
+      engine: "^0.1.0",
+      components: usedComponents,
+      tools: [...fm.tools],
+    },
+    resources: {
+      cast: [...new Set(lowerCast)],
+      scenes: [...usedScenes].sort(),
+      art: [],
+      audio: [],
+    },
+    ...(world !== undefined ? { world } : {}),
+    proofs,
+    entry: 0,
+    labels,
+    program,
+    strings,
+    sourceMap,
+  };
+}
+
+function extractConfigStrings(
+  componentId: string,
+  config: Record<string, unknown>,
+  beat: Beat,
+  addString: (beat: Beat, text: string) => string
+): Record<string, unknown> {
+  if (componentId === "classify@1") {
+    const bins = (config["bins"] as Array<{ id: string; label: string; icon?: string }>) ?? [];
+    const items =
+      (config["items"] as Array<{
+        text: string;
+        answer: string;
+        locked?: boolean;
+        traps?: Record<string, string>;
+      }>) ?? [];
+    return {
+      variant: config["variant"] ?? "bins",
+      bins: bins.map((b) => ({
+        id: b.id,
+        labelKey: addString(beat, b.label),
+        ...(b.icon !== undefined ? { icon: b.icon } : {}),
+      })),
+      items: items.map((it) => ({
+        textKey: addString(beat, it.text),
+        answer: it.answer,
+        ...(it.locked ? { locked: true } : {}),
+        ...(it.traps !== undefined ? { traps: { ...it.traps } } : {}),
+      })),
+    };
+  }
+  if (componentId === "eliminate@1") {
+    return {
+      cards: config["cards"],
+      ...(typeof config["prompt"] === "string"
+        ? { promptKey: addString(beat, config["prompt"]) }
+        : {}),
+      ...(Array.isArray(config["expectedSurvivors"])
+        ? { expectedSurvivors: [...config["expectedSurvivors"]] }
+        : {}),
+    };
+  }
+  return { ...config };
+}

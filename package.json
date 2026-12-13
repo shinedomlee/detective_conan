@@ -1,0 +1,23 @@
+{
+  "name": "detective-conan-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.12.1",
+  "scripts": {
+    "build": "corepack pnpm -r build",
+    "typecheck": "corepack pnpm -r typecheck",
+    "test": "vitest run",
+    "bench": "vitest bench --run",
+    "lint": "eslint packages",
+    "compile:cases": "corepack pnpm --filter @dc/compiler run compile:cases",
+    "ci": "corepack pnpm run build && corepack pnpm run typecheck && corepack pnpm run test && corepack pnpm run lint && corepack pnpm run compile:cases"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@types/node": "^22.13.0",
+    "eslint": "^9.22.0",
+    "typescript": "^5.8.0",
+    "typescript-eslint": "^8.26.0",
+    "vitest": "^3.1.0"
+  }
+}

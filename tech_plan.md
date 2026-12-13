@@ -5,7 +5,7 @@
 **Source Documents:**
 - [Detective Conan — PRD: Case Scripts and H5 Engine](https://docs.google.com/document/d/1QSod439R8z5hmoUeZDuH1kytZnI-tkLn6909of2mSXw/edit)
 - [Detective Konan — Logic & Reasoning Curriculum](https://docs.google.com/document/d/1FxbiDUXac2xUwdSfRDsdt799c6qLinOLCjgNK6hbPkY/edit)
-- [Pillar1_Foundation.md](file:///Users/shineli/Library/CloudStorage/GoogleDrive-skyline0623@gmail.com/My%20Drive/My%20Repos/DetectiveConan/Pillar1_Foundation.md)
+- [Pillar1_Foundation.md](./Pillar1_Foundation.md)
 
 ---
 
@@ -29,11 +29,11 @@ The system comprises three tightly coupled parts sharing one TypeScript type sys
 | **Trap Coverage (`CC-05`)** | **Pattern-level default trap matrices in `curriculum.yaml`** with per-item overrides | Keeps Casefiles clean for humans & AI while enforcing 100% trap coverage at compile time; errors only when an option has neither an item override nor a pattern default. |
 | **`@demo` Semantics** | **2-pass resolution; `@demo` pre-fills & locks the demoed item in `Try`** | Prevents trivial repetition; `CC-11` catches unreachable `@on trap` branches, ensuring `Try` genuinely tests traps on fresh items (Case 1 uses `Pillar1_Foundation.md`'s 6-sentence statement). |
 | **M2–M4 PRD Defaults** | English-only (all copy in string tables for future Chinese), flat vector SVG cast after M1 placeholders, browser Web Speech TTS, Watson mode on by default in M3, scripted-only runtime | Keeps Release 1 lean and offline; preserves clean seams for i18n (`NF-10`), themes (`EN-21`), and recorded audio later. |
+| **UI Direction (M1)** | **Draft 1 — Skyport Graphic Novel** (`ui_draft_1_skyport_comic.html`) | Bright Ligne Claire comic panels, speaker-anchored directional speech bubbles, 3-column tap/drag bins, and an accessible slide-over Evidence Drawer. |
 
-> [!WARNING]
-> **Repository Location — Avoid Google Drive for `.git` & `node_modules`**  
-> The current workspace (`.../GoogleDrive-.../My Drive/My Repos/DetectiveConan`) is inside a Google Drive–synced directory on macOS and is not yet a Git repository. Storing `.git/` and `pnpm`'s symlinked `node_modules/` inside Google Drive routinely causes `.git/index.lock` races, sync thrashing, and broken symlinks.  
-> **Recommendation:** Initialize the Git/`pnpm` code repository in a local non-synced path (e.g., `~/Repos/detective-conan`) and keep high-level Google Docs / exported planning snapshots synced to Drive.
+> [!NOTE]
+> **Repository Location**  
+> The code repository is initialized locally at `/Users/shineli/MyRepos/DetectiveConan` (outside Google Drive sync), avoiding `.git/index.lock` races and broken `pnpm` symlinks.
 
 > [!IMPORTANT]
 > **Documentation Consistency (Rule 5)**  

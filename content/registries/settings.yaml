@@ -1,0 +1,14 @@
+schemaVersion: 1
+settings:
+  airport:
+    id: airport
+    name: Skyport Airport
+    scenes: [gate7-morning, baggage-claim, crew-lounge, cockpit]
+  school:
+    id: school
+    name: Maple Primary School
+    scenes: [classroom, science-fair, canteen]
+  kitchen:
+    id: kitchen
+    name: Home Kitchen
+    scenes: [home-kitchen, dining-table]
