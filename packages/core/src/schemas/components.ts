@@ -87,6 +87,41 @@ export const AccuseConfigSchema = z.strictObject({
 
 export type AccuseConfig = z.output<typeof AccuseConfigSchema>;
 
+export const CompiledClassifyBinSchema = z.strictObject({
+  id: z.string().min(1),
+  labelKey: z.string().min(1),
+  icon: z.string().min(1).optional(),
+});
+
+export const CompiledClassifyItemSchema = z.strictObject({
+  textKey: z.string().min(1),
+  answer: z.string().min(1),
+  locked: z.boolean().optional(),
+  traps: z.record(z.string(), z.string()).optional(),
+});
+
+export const CompiledClassifyConfigSchema = z.strictObject({
+  variant: z.enum(["bins", "stamps"]).default("bins"),
+  bins: z.array(CompiledClassifyBinSchema).min(2),
+  items: z.array(CompiledClassifyItemSchema).min(1),
+});
+export type CompiledClassifyConfig = z.output<typeof CompiledClassifyConfigSchema>;
+
+export const CompiledEliminateConfigSchema = z.strictObject({
+  cards: z.string().min(1),
+  promptKey: z.string().min(1).optional(),
+  expectedSurvivors: z.array(z.string().min(1)).optional(),
+});
+export type CompiledEliminateConfig = z.output<typeof CompiledEliminateConfigSchema>;
+
+export const CompiledAccuseConfigSchema = z.strictObject({
+  unknown: z.string().min(1),
+  questionKey: z.string().min(1),
+  confidence: z.boolean().default(true),
+  allowCantTell: z.boolean().default(false),
+});
+export type CompiledAccuseConfig = z.output<typeof CompiledAccuseConfigSchema>;
+
 export const COMPONENT_SCHEMAS = {
   "classify@1": ClassifyConfigSchema,
   "eliminate@1": EliminateConfigSchema,

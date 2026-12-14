@@ -1,0 +1,314 @@
+import React, { useMemo, useState } from "react";
+import { getTeachingPolicy, type Beat } from "@dc/core";
+import { ComponentSandbox } from "./components/sandbox/ComponentSandbox.js";
+import { DebugOverlay } from "./debug/DebugOverlay.js";
+import { ComponentHost } from "./host/ComponentHost.js";
+import { ErrorBoundary } from "./shell/ErrorBoundary.js";
+import { IpadInstallBanner } from "./shell/IpadInstallBanner.js";
+import { ToolsDock } from "./shell/ToolsDock.js";
+import { TopBar } from "./shell/TopBar.js";
+import { useCaseSession } from "./shell/useCaseSession.js";
+import { CaseWrapUp } from "./stage/CaseWrapUp.js";
+import { DialogueBubble } from "./stage/DialogueBubble.js";
+import { StagePanel, layoutStageActors, type StageActorEntry } from "./stage/StagePanel.js";
+import { EvidenceDrawer, type DrawerTab } from "./tools/EvidenceDrawer.js";
+
+function readQueryParam(name: string): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get(name);
+}
+
+export const App: React.FC = () => {
+  const sandboxKind = useMemo(() => readQueryParam("sandbox"), []);
+  if (sandboxKind) {
+    return <ComponentSandbox componentKind={sandboxKind} />;
+  }
+  return <CasePlayerApp />;
+};
+
+const CasePlayerApp: React.FC = () => {
+  const {
+    session,
+    isSpeaking,
+    logs,
+    announcement,
+    announce,
+    resetNonce,
+    storageWarning,
+    dismissStorageWarning,
+    logger,
+    unlockSpeech,
+    speakManual,
+    dispatchAction,
+    toggleReadAloud,
+    setTextSize,
+    restartCase,
+    exportBackup,
+    importBackup,
+  } = useCaseSession();
+
+  const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
+  const [debugOpen, setDebugOpen] = useState<boolean>(() => readQueryParam("debug") === "1");
+
+  if (session.status === "loading") {
+    return (
+      <div className="app-shell" style={{ justifyContent: "center", alignItems: "center", padding: "2rem" }}>
+        <div className="comic-panel" style={{ padding: "1.5rem", textAlign: "center" }}>
+          <h1 style={{ fontSize: "1.2rem", fontWeight: 800 }}>Opening Casebook...</h1>
+          <p style={{ margin: "0.4rem 0 0", color: "var(--comic-muted)", fontWeight: 600 }}>
+            Checking clues and verifying offline case integrity.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (session.status === "error") {
+    return (
+      <div className="app-shell" style={{ justifyContent: "center", alignItems: "center", padding: "2rem" }}>
+        <main className="comic-panel" style={{ padding: "1.5rem", maxWidth: "520px", background: "var(--comic-crimson-soft)" }}>
+          <h1 style={{ fontSize: "1.2rem", fontWeight: 800 }}>Cannot start this case</h1>
+          <p style={{ fontWeight: 700, marginTop: "0.5rem" }}>
+            [{session.code}] {session.message}
+          </p>
+        </main>
+      </div>
+    );
+  }
+
+  const { profile, program, registries, snapshot, events } = session;
+  const policy = getTeachingPolicy(program.header.rank);
+  const resolveText = (key: string) => program.strings[key] ?? key;
+
+  const curInstr = program.program[snapshot.pc];
+  const currentBeat: Beat = program.sourceMap[String(snapshot.pc)]?.beat ?? "hook";
+  const settingName = registries.settings.settings[program.header.setting]?.name ?? program.header.setting;
+
+  const activeActors: StageActorEntry[] = Object.entries(snapshot.stage.actors).map(([id, info]) => ({
+    id,
+    name: registries.cast.actors[id]?.name ?? id.charAt(0).toUpperCase() + id.slice(1),
+    slot: info.slot,
+    pose: info.pose,
+  }));
+
+  const positionedActors = layoutStageActors(activeActors);
+
+  const activeSpeakerId =
+    curInstr && (curInstr.op === "say" || curInstr.op === "feedback")
+      ? curInstr.actor
+      : curInstr && curInstr.op === "interact" && curInstr.mode === "demo"
+        ? "watson"
+        : undefined;
+
+  const speakerPointerPercent =
+    positionedActors.find((a) => a.id === activeSpeakerId)?.xPercent ?? 50;
+
+  const lastCarryKey = snapshot.carryPrompts[snapshot.carryPrompts.length - 1];
+
+  const showComicStage =
+    curInstr?.op === "say" ||
+    curInstr?.op === "narrate" ||
+    curInstr?.op === "feedback" ||
+    curInstr?.op === "wait" ||
+    curInstr?.op === "choice" ||
+    (curInstr?.op === "interact" && curInstr.mode === "demo");
+
+  return (
+    <div
+      className="app-shell"
+      onPointerDownCapture={unlockSpeech}
+      onKeyDownCapture={unlockSpeech}
+    >
+      <div className="visually-hidden" aria-live="polite">
+        {announcement}
+      </div>
+
+      <TopBar
+        caseId={program.header.id}
+        settingLabel={settingName}
+        title={resolveText(program.header.titleKey)}
+        currentBeat={currentBeat}
+        reputationStars={snapshot.reputationStars}
+        readAloud={profile.settings.readAloud}
+        isSpeaking={isSpeaking}
+        textSize={profile.settings.textSize}
+        onToggleReadAloud={toggleReadAloud}
+        onChangeTextSize={setTextSize}
+        onToggleDebug={() => setDebugOpen((v) => !v)}
+      />
+
+      <main className={`stage-main stage-main--${profile.settings.textSize}`}>
+        <IpadInstallBanner />
+
+        {storageWarning && (
+          <div
+            role="status"
+            className="comic-panel-sm"
+            style={{
+              padding: "0.75rem 1rem",
+              background: "var(--comic-crimson-soft)",
+              borderColor: "var(--comic-crimson)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+            }}
+          >
+            <span style={{ fontWeight: 700, fontSize: "0.85rem" }}>{storageWarning}</span>
+            <button type="button" className="control-btn" onClick={dismissStorageWarning}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <ErrorBoundary
+          logger={logger}
+          onRecover={() => dispatchAction({ type: "RECOVER_TO_SAFE_PC" })}
+        >
+          {/* Comic Stage is shown for dialogue, feedback, choices, and Watson demos; interactive play gets full canvas height */}
+          {showComicStage && (
+            <StagePanel
+              sceneId={snapshot.stage.sceneId}
+              actors={activeActors}
+              activeSpeakerId={activeSpeakerId}
+            />
+          )}
+
+          {/* Dialogue / Feedback / Narration */}
+          {curInstr && (curInstr.op === "say" || curInstr.op === "narrate" || curInstr.op === "feedback") && (
+            <DialogueBubble
+              speakerId={curInstr.op === "narrate" ? "narrator" : curInstr.actor}
+              speakerName={
+                curInstr.op === "narrate"
+                  ? "Narrator"
+                  : (registries.cast.actors[curInstr.actor]?.name ?? curInstr.actor)
+              }
+              beat={currentBeat}
+              pointerPercent={speakerPointerPercent}
+              text={resolveText(curInstr.textKey)}
+              isFeedback={curInstr.op === "feedback"}
+              onSpeak={() => speakManual(resolveText(curInstr.textKey))}
+              onAdvance={() => dispatchAction({ type: "ADVANCE" })}
+            />
+          )}
+
+          {/* Choice Block */}
+          {curInstr?.op === "choice" && (
+            <section className="comic-panel" style={{ padding: "1rem", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              <h2 style={{ fontSize: "1.05rem", fontWeight: 800 }}>Choose your next move</h2>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.6rem" }}>
+                {curInstr.options.map((opt, idx) => (
+                  <button
+                    key={opt.textKey}
+                    type="button"
+                    className="comic-btn comic-btn--primary"
+                    onClick={() => dispatchAction({ type: "SELECT_CHOICE", optionIndex: idx })}
+                  >
+                    {resolveText(opt.textKey)}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Wait Beat */}
+          {curInstr?.op === "wait" && (
+            <section className="comic-panel" style={{ padding: "1rem", display: "flex", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="comic-btn comic-btn--primary"
+                onClick={() => dispatchAction({ type: "ADVANCE" })}
+              >
+                Continue
+              </button>
+            </section>
+          )}
+
+          {/* Interaction & Accusation Host */}
+          {curInstr && (curInstr.op === "interact" || curInstr.op === "accuse") && (
+            <ComponentHost
+              program={program}
+              instruction={curInstr}
+              snapshot={snapshot}
+              policy={policy}
+              registries={registries}
+              resetNonce={resetNonce}
+              resolveText={resolveText}
+              speak={speakManual}
+              announce={announce}
+              onDraftChange={(draft) => dispatchAction({ type: "UPDATE_DRAFT", draft })}
+              onRequestHint={() => dispatchAction({ type: "REQUEST_HINT" })}
+              onCompleteDemo={() => dispatchAction({ type: "COMPLETE_DEMO" })}
+              onSubmitInteraction={(result) =>
+                dispatchAction({ type: "SUBMIT_INTERACTION", result })
+              }
+              onSubmitAccuse={(result) =>
+                dispatchAction({
+                  type: "SUBMIT_ACCUSE",
+                  answer: String(result.answer ?? ""),
+                  attachedClues: result.attachedClues ?? [],
+                  ...(result.confidence ? { confidence: result.confidence } : {}),
+                  durationMs: result.durationMs,
+                })
+              }
+            />
+          )}
+
+          {/* Name / Carry / End Wrap-Up */}
+          {curInstr && (curInstr.op === "card.award" || curInstr.op === "carry" || curInstr.op === "end") && (
+            <CaseWrapUp
+              mode={curInstr.op}
+              {...(curInstr.op === "card.award" ? { unitId: curInstr.unitId } : {})}
+              {...(curInstr.op === "carry"
+                ? { carryText: resolveText(curInstr.textKey) }
+                : lastCarryKey
+                  ? { carryText: resolveText(lastCarryKey) }
+                  : {})}
+              snapshot={snapshot}
+              registries={registries}
+              events={events}
+              onContinue={() => dispatchAction({ type: "ADVANCE" })}
+              onExportBackup={() => void exportBackup()}
+              onImportBackup={importBackup}
+              onRestartCase={() => void restartCase()}
+            />
+          )}
+        </ErrorBoundary>
+      </main>
+
+      <ToolsDock
+        unlockedTools={snapshot.tools.unlocked}
+        clueCount={snapshot.tools.clues.length}
+        cardCount={snapshot.earnedCards.length}
+        activeDrawerTab={drawerTab}
+        onOpenDrawer={(tab) => setDrawerTab((prev) => (prev === tab ? null : tab))}
+        onExportBackup={() => void exportBackup()}
+      />
+
+      <EvidenceDrawer
+        openTab={drawerTab}
+        program={program}
+        snapshot={snapshot}
+        registries={registries}
+        resolveText={resolveText}
+        speak={speakManual}
+        onSelectTab={setDrawerTab}
+        onClose={() => setDrawerTab(null)}
+      />
+
+      <DebugOverlay
+        open={debugOpen}
+        program={program}
+        snapshot={snapshot}
+        logs={logs}
+        onClose={() => setDebugOpen(false)}
+        onJumpToLabel={(label) => dispatchAction({ type: "JUMP_TO_LABEL", label })}
+        onReplayLastInteraction={() => dispatchAction({ type: "REPLAY_LAST_INTERACTION" })}
+        onRecoverSafe={() => dispatchAction({ type: "RECOVER_TO_SAFE_PC" })}
+        onRestartCase={() => void restartCase()}
+        onExportBackup={() => void exportBackup()}
+        onImportBackup={importBackup}
+      />
+    </div>
+  );
+};

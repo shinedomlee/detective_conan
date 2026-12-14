@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   AccuseConfigSchema,
   ClassifyConfigSchema,
+  CompiledAccuseConfigSchema,
+  CompiledClassifyConfigSchema,
+  CompiledEliminateConfigSchema,
   EliminateConfigSchema,
   exportComponentJsonSchemas,
 } from "./components.js";
+import { StorageExportBundleSchema, VMSnapshotSchema } from "./caseProgram.js";
 
 describe("Component Zod v4 schemas & JSON Schema export (PC-01)", () => {
   it("validates classify@1 config and rejects unknown bin references", () => {
@@ -66,5 +70,84 @@ describe("Component Zod v4 schemas & JSON Schema export (PC-01)", () => {
     const classifyJson = schemas["classify@1"] as Record<string, unknown>;
     expect(classifyJson["$schema"]).toContain("2020-12");
     expect(classifyJson["properties"]).toBeDefined();
+  });
+
+  it("validates compiled runtime component configs and snapshot/export defaults", () => {
+    expect(
+      CompiledClassifyConfigSchema.safeParse({
+        variant: "bins",
+        bins: [
+          { id: "saw", labelKey: "s.cb1-01.try.001", icon: "eye" },
+          { id: "thinks", labelKey: "s.cb1-01.try.003", icon: "thought" },
+        ],
+        items: [{ textKey: "s.cb1-01.try.004", answer: "saw", locked: true }],
+      }).success
+    ).toBe(true);
+
+    expect(
+      CompiledEliminateConfigSchema.safeParse({
+        cards: "people",
+        promptKey: "s.cb1-01.prove.001",
+        expectedSurvivors: ["mei"],
+      }).success
+    ).toBe(true);
+
+    expect(
+      CompiledAccuseConfigSchema.safeParse({
+        unknown: "owner",
+        questionKey: "s.cb1-01.prove.004",
+        confidence: true,
+      }).success
+    ).toBe(true);
+
+    const parsedSnapshot = VMSnapshotSchema.parse({
+      schemaVersion: 1,
+      profileId: "chris",
+      caseId: "CB1-01",
+      caseVersion: "1.0.0",
+      pc: 15,
+      callStack: [],
+      vars: {},
+      lastResult: null,
+      stage: { sceneId: "gate7-morning", actors: {} },
+      tools: { unlocked: ["clueBoard"], clues: [], notes: [] },
+      interactionState: {
+        stepId: "bumble-statement",
+        attempts: 0,
+        hintsUsed: 0,
+        draft: { assignments: { 1: "thinks" } },
+        workedIndices: [],
+      },
+      reputationStars: 3,
+      completed: false,
+      safeReturnPc: 15,
+    });
+    expect(parsedSnapshot.earnedCards).toEqual([]);
+    expect(parsedSnapshot.carryPrompts).toEqual([]);
+    expect(parsedSnapshot.lastInteractionPc).toBeNull();
+    expect(parsedSnapshot.activeFeedback).toBeNull();
+    expect(parsedSnapshot.interactionState?.wrongIndices).toEqual([]);
+    expect(parsedSnapshot.interactionState?.watsonIntercepted).toBe(false);
+
+    const parsedBundle = StorageExportBundleSchema.safeParse({
+      schemaVersion: 1,
+      exportedAt: "2026-12-14T00:00:00.000Z",
+      profiles: [
+        {
+          id: "chris",
+          name: "Chris",
+          avatar: "watson",
+          rank: "R1",
+          createdAt: "2026-12-14T00:00:00.000Z",
+          settings: { readAloud: true, textSize: "m" },
+        },
+      ],
+      snapshots: [parsedSnapshot],
+      events: [],
+      cards: [],
+      carryQueue: [],
+      meta: [],
+    });
+    expect(parsedBundle.success).toBe(true);
   });
 });

@@ -1,0 +1,76 @@
+:root {
+  --comic-sky: #eef5ff;
+  --comic-paper: #ffffff;
+  --comic-ink: #0f172a;
+  --comic-cobalt: #1d4ed8;
+  --comic-amber: #f59e0b;
+  --comic-amber-soft: #fef3c7;
+  --comic-amber-text: #92400e;
+  --comic-emerald: #059669;
+  --comic-emerald-soft: #ecfdf5;
+  --comic-emerald-text: #065f46;
+  --comic-crimson: #be123c;
+  --comic-crimson-soft: #ffe4e6;
+  --comic-muted: #475569;
+  --comic-tint: #f8fafc;
+  --comic-border-soft: #cbd5e1;
+  --target-size: 44px;
+  --font-ui: "Avenir Next", "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font-family: var(--font-ui);
+  background-color: var(--comic-sky);
+  color: var(--comic-ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+button,
+select,
+input {
+  font-family: inherit;
+}
+
+:where(button, select, input, [tabindex="0"]):focus-visible {
+  outline: 3px solid var(--comic-amber);
+  outline-offset: 2px;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+

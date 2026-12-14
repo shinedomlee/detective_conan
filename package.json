@@ -4,16 +4,19 @@
   "type": "module",
   "packageManager": "pnpm@10.12.1",
   "scripts": {
-    "build": "corepack pnpm -r build",
+    "build": "corepack pnpm run compile:cases && corepack pnpm --filter @dc/engine build && corepack pnpm --filter @dc/adapters build && corepack pnpm --filter @dc/app build",
     "typecheck": "corepack pnpm -r typecheck",
     "test": "vitest run",
     "bench": "vitest bench --run",
-    "lint": "eslint packages",
-    "compile:cases": "corepack pnpm --filter @dc/compiler run compile:cases",
-    "ci": "corepack pnpm run build && corepack pnpm run typecheck && corepack pnpm run test && corepack pnpm run lint && corepack pnpm run compile:cases"
+    "lint": "eslint packages tests",
+    "compile:cases": "corepack pnpm --filter @dc/core build && corepack pnpm --filter @dc/compiler build && node scripts/prepare-content.mjs",
+    "check:bundle": "node scripts/check-bundle-size.mjs",
+    "test:e2e": "playwright test",
+    "ci": "corepack pnpm run build && corepack pnpm run typecheck && corepack pnpm run test && corepack pnpm run lint && corepack pnpm run check:bundle"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
+    "@playwright/test": "^1.50.0",
     "@types/node": "^22.13.0",
     "eslint": "^9.22.0",
     "typescript": "^5.8.0",

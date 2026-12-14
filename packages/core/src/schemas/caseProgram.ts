@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { RankSchema } from "./registry.js";
+import {
+  CastRegistrySchema,
+  CurriculumRegistrySchema,
+  RankSchema,
+  SettingsRegistrySchema,
+} from "./registry.js";
 
 export const BeatSchema = z.enum(["hook", "model", "try", "prove", "name", "carry"]);
 export type Beat = z.output<typeof BeatSchema>;
@@ -197,11 +202,27 @@ export const VMSnapshotSchema = z.object({
       hintsUsed: z.number().int().min(0).max(3),
       draft: z.unknown(),
       workedIndices: z.array(z.number().int().nonnegative()),
+      wrongIndices: z.array(z.number().int().nonnegative()).default([]),
+      activeHintKey: z.string().nullable().default(null),
+      activeHintWorkedNote: z.string().nullable().default(null),
+      startedAtMs: z.number().nonnegative().optional(),
+      watsonIntercepted: z.boolean().default(false),
     })
     .nullable(),
   reputationStars: z.number().int().nonnegative(),
   completed: z.boolean(),
   safeReturnPc: z.number().int().nonnegative(),
+  earnedCards: z.array(z.string()).default([]),
+  carryPrompts: z.array(z.string()).default([]),
+  lastInteractionPc: z.number().int().nonnegative().nullable().default(null),
+  activeFeedback: z
+    .object({
+      actor: z.string(),
+      textKey: z.string(),
+      trap: z.string().optional(),
+    })
+    .nullable()
+    .default(null),
 });
 export type VMSnapshot = z.output<typeof VMSnapshotSchema>;
 
@@ -241,3 +262,62 @@ export const PackManifestSchema = z.object({
   ),
 });
 export type PackManifest = z.output<typeof PackManifestSchema>;
+
+export const PlayerSettingsSchema = z.object({
+  readAloud: z.boolean().default(true),
+  textSize: z.enum(["s", "m", "l"]).default("m"),
+});
+export type PlayerSettings = z.output<typeof PlayerSettingsSchema>;
+
+export const ProfileSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  avatar: z.string().min(1),
+  rank: RankSchema,
+  createdAt: z.string().min(1),
+  settings: PlayerSettingsSchema,
+});
+export type Profile = z.output<typeof ProfileSchema>;
+
+export const EarnedCardRecordSchema = z.object({
+  profileId: z.string().min(1),
+  unitId: z.string().min(1),
+  earnedAt: z.string().min(1),
+  caseId: z.string().min(1),
+});
+export type EarnedCardRecord = z.output<typeof EarnedCardRecordSchema>;
+
+export const CarryItemRecordSchema = z.object({
+  id: z.string().min(1),
+  profileId: z.string().min(1),
+  caseId: z.string().min(1),
+  textKey: z.string().min(1),
+  shownAt: z.string().min(1),
+  discussed: z.boolean(),
+});
+export type CarryItemRecord = z.output<typeof CarryItemRecordSchema>;
+
+export const StorageMetaRecordSchema = z.object({
+  key: z.string().min(1),
+  value: z.unknown(),
+});
+export type StorageMetaRecord = z.output<typeof StorageMetaRecordSchema>;
+
+export const StorageExportBundleSchema = z.object({
+  schemaVersion: z.literal(1),
+  exportedAt: z.string().min(1),
+  profiles: z.array(ProfileSchema),
+  snapshots: z.array(VMSnapshotSchema),
+  events: z.array(PlayEventSchema),
+  cards: z.array(EarnedCardRecordSchema),
+  carryQueue: z.array(CarryItemRecordSchema),
+  meta: z.array(StorageMetaRecordSchema),
+});
+export type StorageExportBundle = z.output<typeof StorageExportBundleSchema>;
+
+export const RuntimeRegistriesSchema = z.object({
+  curriculum: CurriculumRegistrySchema,
+  cast: CastRegistrySchema,
+  settings: SettingsRegistrySchema,
+});
+export type RuntimeRegistries = z.output<typeof RuntimeRegistriesSchema>;

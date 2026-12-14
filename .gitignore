@@ -5,3 +5,7 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 *.gdoc
+packages/app/public/packs/
+packages/app/public/registries/
+playwright-report/
+test-results/

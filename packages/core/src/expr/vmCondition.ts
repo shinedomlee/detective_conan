@@ -291,3 +291,62 @@ export function evaluateVmCondition(ast: VmConditionAst, ctx: VmConditionContext
     }
   }
 }
+
+/**
+ * Evaluates a VM `@set` expression safely (literal or dotted path) without `eval`.
+ */
+export function evaluateVmValue(
+  expr: string,
+  ctx: VmConditionContext
+): string | number | boolean | undefined {
+  const tokens = tokenize(expr);
+  let pos = 0;
+  const peek = (): Token => tokens[pos] ?? { type: "eof", value: "", pos: expr.length };
+  const consume = (): Token => {
+    const t = peek();
+    pos++;
+    return t;
+  };
+
+  const first = peek();
+  if (first.type === "eof") {
+    throw new VmConditionError("Empty value expression", 0);
+  }
+  if (first.type === "punct" && first.value === "(") {
+    return evaluateVmCondition(parseVmCondition(expr), ctx);
+  }
+
+  let term: VmTermAst;
+  if (first.type === "string") {
+    consume();
+    term = { kind: "literal", value: first.value };
+  } else if (first.type === "number") {
+    consume();
+    term = { kind: "literal", value: Number(first.value) };
+  } else if (first.type === "ident" && (first.value === "true" || first.value === "false")) {
+    consume();
+    term = { kind: "literal", value: first.value === "true" };
+  } else if (first.type === "ident") {
+    const segments = [consume().value];
+    while (peek().type === "punct" && peek().value === ".") {
+      consume();
+      const seg = peek();
+      if (seg.type !== "ident") {
+        throw new VmConditionError("Expected property name after '.'", seg.pos);
+      }
+      segments.push(consume().value);
+    }
+    term = { kind: "path", segments };
+  } else {
+    throw new VmConditionError(`Unexpected token '${first.value || first.type}'`, first.pos);
+  }
+
+  const tail = peek();
+  if (tail.type !== "eof") {
+    // Fall back to boolean condition evaluation for boolean expressions in `@set`
+    return evaluateVmCondition(parseVmCondition(expr), ctx);
+  }
+
+  const resolved = resolveVmTerm(term, ctx);
+  return Array.isArray(resolved) ? undefined : (resolved as string | number | boolean | undefined);
+}
