@@ -295,3 +295,68 @@ units:
       D1-P1:
         name: Suspect elimination
         component: eliminate@1
+
+  D2:
+    pillar: D
+    kidName: All, some, none
+    formalName: Categorical groups & syllogisms
+    opensAt: R1
+    card:
+      rule: "'All A are B' tells you where every A sits — never swap the groups around!"
+      example: "If all crew wear badges and this visitor has no badge, they cannot be crew."
+    objectives:
+      D2.R1.a: { rank: R1, text: "Reason about all, some, and none using group circles and badges" }
+    traps: {}
+    patterns: {}
+
+  D3:
+    pillar: D
+    kidName: Order and time
+    formalName: Temporal ordering & alibi windows
+    opensAt: R1
+    card:
+      rule: "Put events on one timeline first. Nobody can be in two places at once."
+      example: "If A happened before B and B before C, then A happened before C."
+    objectives:
+      D3.R1.a: { rank: R1, text: "Order witness events on a timeline and rule out anyone with an alibi" }
+    traps: {}
+    patterns: {}
+
+  D4:
+    pillar: D
+    kidName: If–then rules
+    formalName: Conditional reasoning & valid moves
+    opensAt: R1
+    card:
+      rule: "With 'If P then Q': P proves Q, and not-Q rules out P — never run the rule backwards."
+      example: "If the parrot was here, there'd be feathers. No feathers means no parrot."
+    objectives:
+      D4.R1.a: { rank: R1, text: "Use the two safe if-then moves and spot backwards traps" }
+    traps: {}
+    patterns: {}
+
+  D5:
+    pillar: D
+    kidName: Truth and lies
+    formalName: Contradiction & supposing a claim true
+    opensAt: R1
+    card:
+      rule: "When two stories clash, test what happens if one is true — contradictions expose the lie."
+      example: "If supposing witness A tells the truth breaks the clue board, A must be mistaken."
+    objectives:
+      D5.R1.a: { rank: R1, text: "Suppose one statement true and check whether all clues stay consistent" }
+    traps: {}
+    patterns: {}
+
+  D6:
+    pillar: D
+    kidName: Grids and cases
+    formalName: Multi-clue logic grids & case splitting
+    opensAt: R1
+    card:
+      rule: "Track every pair in one grid. When two possibilities remain, test each case cleanly."
+      example: "Rule out impossible person-to-item cells until each row and column locks in."
+    objectives:
+      D6.R1.a: { rank: R1, text: "Combine several clues on a suspect-trait grid to solve multi-item matches" }
+    traps: {}
+    patterns: {}

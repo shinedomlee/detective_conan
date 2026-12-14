@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { getTeachingPolicy, type Beat } from "@dc/core";
 import { ComponentSandbox } from "./components/sandbox/ComponentSandbox.js";
 import { DebugOverlay } from "./debug/DebugOverlay.js";
@@ -12,6 +12,7 @@ import { CaseWrapUp } from "./stage/CaseWrapUp.js";
 import { DialogueBubble } from "./stage/DialogueBubble.js";
 import { StagePanel, layoutStageActors, type StageActorEntry } from "./stage/StagePanel.js";
 import { EvidenceDrawer, type DrawerTab } from "./tools/EvidenceDrawer.js";
+import { WelcomePage } from "./welcome/WelcomePage.js";
 
 function readQueryParam(name: string): string | null {
   if (typeof window === "undefined") return null;
@@ -42,6 +43,8 @@ const CasePlayerApp: React.FC = () => {
     dispatchAction,
     toggleReadAloud,
     setTextSize,
+    openCase,
+    returnToWelcome,
     restartCase,
     exportBackup,
     importBackup,
@@ -49,6 +52,17 @@ const CasePlayerApp: React.FC = () => {
 
   const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
   const [debugOpen, setDebugOpen] = useState<boolean>(() => readQueryParam("debug") === "1");
+
+  useEffect(() => {
+    if (session.status === "ready") {
+      const titleText = session.program.strings[session.program.header.titleKey] ?? session.program.header.id;
+      document.title = `${titleText} | Detective Conan`;
+    } else if (session.status === "welcome") {
+      document.title = `${session.manifest.title} | Detective Conan`;
+    } else if (session.status === "error") {
+      document.title = "Error | Detective Conan";
+    }
+  }, [session]);
 
   if (session.status === "loading") {
     return (
@@ -71,8 +85,41 @@ const CasePlayerApp: React.FC = () => {
           <p style={{ fontWeight: 700, marginTop: "0.5rem" }}>
             [{session.code}] {session.message}
           </p>
+          {session.canReturnToCasebook && (
+            <div style={{ marginTop: "1rem" }}>
+              <button
+                type="button"
+                className="comic-btn comic-btn--primary"
+                data-testid="error-back-cases-btn"
+                onClick={() => void returnToWelcome()}
+              >
+                Back to Casebook
+              </button>
+            </div>
+          )}
         </main>
       </div>
+    );
+  }
+
+  if (session.status === "welcome") {
+    return (
+      <WelcomePage
+        profile={session.profile}
+        manifest={session.manifest}
+        registries={session.registries}
+        snapshotsByCaseId={session.snapshotsByCaseId}
+        earnedCards={session.earnedCards}
+        isSpeaking={isSpeaking}
+        storageWarning={storageWarning}
+        onDismissStorageWarning={dismissStorageWarning}
+        onUnlockSpeech={unlockSpeech}
+        onToggleReadAloud={toggleReadAloud}
+        onChangeTextSize={setTextSize}
+        onOpenCase={(caseId) => void openCase(caseId)}
+        onExportBackup={() => void exportBackup()}
+        onImportBackup={importBackup}
+      />
     );
   }
 
@@ -124,17 +171,18 @@ const CasePlayerApp: React.FC = () => {
       </div>
 
       <TopBar
-        caseId={program.header.id}
-        settingLabel={settingName}
+        kicker={`Case ${program.header.id} | ${settingName}`}
         title={resolveText(program.header.titleKey)}
         currentBeat={currentBeat}
         reputationStars={snapshot.reputationStars}
+        showCaseProgress
         readAloud={profile.settings.readAloud}
         isSpeaking={isSpeaking}
         textSize={profile.settings.textSize}
         onToggleReadAloud={toggleReadAloud}
         onChangeTextSize={setTextSize}
         onToggleDebug={() => setDebugOpen((v) => !v)}
+        onBackToCases={() => void returnToWelcome()}
       />
 
       <main className={`stage-main stage-main--${profile.settings.textSize}`}>
@@ -271,6 +319,7 @@ const CasePlayerApp: React.FC = () => {
               onExportBackup={() => void exportBackup()}
               onImportBackup={importBackup}
               onRestartCase={() => void restartCase()}
+              onBackToCases={() => void returnToWelcome()}
             />
           )}
         </ErrorBoundary>

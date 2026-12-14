@@ -1,5 +1,6 @@
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import type { PlayEvent, RuntimeRegistries, VMSnapshot } from "@dc/core";
+import { BackupControls } from "../shell/BackupControls.js";
 
 export interface CaseWrapUpProps {
   mode: "card.award" | "carry" | "end";
@@ -12,6 +13,7 @@ export interface CaseWrapUpProps {
   onExportBackup: () => void;
   onImportBackup?: (jsonText: string) => Promise<{ ok: boolean; error?: string }>;
   onRestartCase: () => void;
+  onBackToCases?: () => void;
 }
 
 export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
@@ -25,19 +27,9 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
   onExportBackup,
   onImportBackup,
   onRestartCase,
+  onBackToCases,
 }) => {
   const [tab, setTab] = useState<"player" | "parent">("player");
-  const [importStatus, setImportStatus] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file || !onImportBackup) return;
-    const text = await file.text();
-    const res = await onImportBackup(text);
-    setImportStatus(res.ok ? "Save file restored cleanly!" : `Import failed: ${res.error ?? "Invalid file"}`);
-  };
 
   const cardUnits = unitId ? [unitId] : snapshot.earnedCards;
   const primaryUnitId = cardUnits[0] ?? "F1";
@@ -200,41 +192,34 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
 
           {mode === "end" && (
             <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", alignItems: "flex-end" }}>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json"
-                aria-label="Import save JSON file"
-                className="visually-hidden"
-                onChange={(e) => void handleFileChange(e)}
+              <BackupControls
+                variant="comic"
+                importAriaLabel="Import save JSON file"
+                onExportBackup={onExportBackup}
+                {...(onImportBackup ? { onImportBackup } : {})}
+                trailingActions={
+                  <>
+                    <button
+                      type="button"
+                      data-testid="restart-case-btn"
+                      className="comic-btn comic-btn--primary"
+                      onClick={onRestartCase}
+                    >
+                      Play Case Again
+                    </button>
+                    {onBackToCases && (
+                      <button
+                        type="button"
+                        data-testid="wrap-back-cases-btn"
+                        className="comic-btn comic-btn--ghost"
+                        onClick={onBackToCases}
+                      >
+                        Back to Casebook
+                      </button>
+                    )}
+                  </>
+                }
               />
-              {importStatus && (
-                <div role="status" style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--comic-cobalt)" }}>
-                  {importStatus}
-                </div>
-              )}
-              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: "0.6rem" }}>
-                <button type="button" className="comic-btn comic-btn--ghost" onClick={onExportBackup}>
-                  Export Save JSON
-                </button>
-                {onImportBackup && (
-                  <button
-                    type="button"
-                    className="comic-btn comic-btn--ghost"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    Import Save JSON
-                  </button>
-                )}
-                <button
-                  type="button"
-                  data-testid="restart-case-btn"
-                  className="comic-btn comic-btn--primary"
-                  onClick={onRestartCase}
-                >
-                  Play Case 1 Again
-                </button>
-              </div>
             </div>
           )}
         </div>

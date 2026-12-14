@@ -26,7 +26,82 @@ async function dragCardToZone(page: Page, card: Locator, zone: Locator): Promise
   await page.mouse.up();
 }
 
-test.describe("Case 1 End-to-End Vertical Slice (CB1-01)", () => {
+test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
+  test("displays casebook catalog with logic topics, multi-open curriculum breakdowns, pillar filters, and in-progress resume", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.goto("/");
+    await expect(page.getByTestId("welcome-hero")).toContainText("Casebook 1 — Skyport Airport");
+
+    // Verify Read-Aloud & S/M/L text scaling directly on the Welcome page
+    await page.getByTestId("tts-toggle").click();
+    await expect(page.getByTestId("tts-toggle")).toHaveAttribute("aria-pressed", "false");
+    await page.getByTestId("tts-toggle").click();
+    await expect(page.getByTestId("tts-toggle")).toHaveAttribute("aria-pressed", "true");
+
+    const heroDesc = page.locator(".welcome-hero__desc");
+    await page.getByTestId("size-s").click();
+    const smallSize = await heroDesc.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    await page.getByTestId("size-l").click();
+    const largeSize = await heroDesc.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    expect(largeSize).toBeGreaterThan(smallSize);
+    await page.getByTestId("size-m").click();
+
+    // 1 playable + 7 upcoming Casebook 1 cases rendered
+    await expect(page.locator("[data-testid^='case-card-']")).toHaveCount(8);
+    await expect(page.getByTestId("play-case-CB1-01")).toHaveText("Play Case");
+    await expect(page.getByTestId("locked-case-CB1-02")).toBeVisible();
+
+    // Case 1 shows both kid-friendly topic chips and formal reasoning subtitles
+    const case1Card = page.getByTestId("case-card-CB1-01");
+    await expect(case1Card).toContainText("F1 · See vs think");
+    await expect(case1Card).toContainText("Observation vs inference; source of knowledge");
+    await expect(case1Card).toContainText("D1 · Rule out");
+    await expect(case1Card).toContainText("Elimination");
+
+    // Expand "What this teaches" on two cases concurrently (non-exclusive <details>)
+    const teach1 = page.getByTestId("case-teach-CB1-01");
+    const teach2 = page.getByTestId("case-teach-CB1-02");
+    await teach1.locator("summary").click();
+    await teach2.locator("summary").click();
+    await expect(teach1).toHaveAttribute("open", "");
+    await expect(teach2).toHaveAttribute("open", "");
+    await expect(teach1).toContainText("Tag short, single-clause sentences");
+
+    // Filter by Foundation pillar, then reset to All Topics
+    await page.getByTestId("filter-pillar-F").click();
+    await expect(page.locator("[data-testid^='case-card-']")).toHaveCount(5);
+    await expect(page.getByTestId("case-card-CB1-05")).toBeHidden();
+    await page.getByTestId("filter-pillar-all").click();
+    await expect(page.locator("[data-testid^='case-card-']")).toHaveCount(8);
+
+    // Enter Case 1 via hero CTA, test browser Back/Forward (popstate), then TopBar back button
+    await page.getByTestId("welcome-hero-cta").click();
+    await expect(page).toHaveURL(/\?case=CB1-01/);
+    await expect(page.getByRole("heading", { name: "The Lost Boarding Pass" })).toBeVisible();
+    await advanceDialogue(page);
+
+    await page.goBack();
+    await expect(page.getByTestId("welcome-hero")).toBeVisible();
+    await expect(page.getByTestId("case-card-CB1-01")).toContainText("In Progress");
+    await page.goForward();
+    await expect(page).toHaveURL(/\?case=CB1-01/);
+    await expect(page.getByTestId("dialogue-text")).toContainText("Case closed");
+
+    await page.getByTestId("back-to-cases-btn").click();
+    await expect(page.getByTestId("play-case-CB1-01")).toHaveText("Continue Case");
+
+    await page.getByTestId("play-case-CB1-01").click();
+    await expect(page.getByTestId("dialogue-text")).toContainText("Case closed");
+    expect(errors).toEqual([]);
+  });
+
   test("plays full Case 1 with settings, traps, hints, reload recovery, star cost, unproved gate, backup export/import, Parent Peek, and Debug Overlay", async ({
     page,
   }) => {
@@ -37,6 +112,7 @@ test.describe("Case 1 End-to-End Vertical Slice (CB1-01)", () => {
     });
 
     await page.goto("/");
+    await page.getByTestId("play-case-CB1-01").click();
     await expect(page.getByRole("heading", { name: "The Lost Boarding Pass" })).toBeVisible();
 
     // Verify Read-Aloud & Text Size controls (EN-09, NF-06)
@@ -202,6 +278,24 @@ test.describe("Case 1 End-to-End Vertical Slice (CB1-01)", () => {
     await expect(parentPanel).toContainText("F1-T3");
     await expect(parentPanel).toContainText("F1-T1");
     await expect(parentPanel).toContainText("2 / 3 stars");
+
+    // Navigate back to Welcome Casebook page and verify Solved status + Welcome backup export/import
+    await page.getByTestId("wrap-player-btn").click();
+    await page.getByTestId("wrap-back-cases-btn").click();
+    await expect(page.getByTestId("case-card-CB1-01")).toContainText("Solved (2/3 stars)");
+    await expect(page.getByTestId("play-case-CB1-01")).toHaveText("Review / Replay");
+
+    const [welcomeDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByLabel("Save backup").getByRole("button", { name: "Export Save JSON" }).click(),
+    ]);
+    const welcomeBackupPath = await welcomeDownload.path();
+    expect(welcomeBackupPath).toBeTruthy();
+
+    await page.getByLabel("Import save JSON on welcome page").setInputFiles(welcomeBackupPath!);
+    await expect(page.getByLabel("Save backup").getByRole("status")).toContainText(
+      "Save file restored cleanly!"
+    );
 
     expect(errors).toEqual([]);
   });

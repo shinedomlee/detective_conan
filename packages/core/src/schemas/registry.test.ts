@@ -73,4 +73,24 @@ describe("Registry Zod v4 schemas", () => {
       }).success
     ).toBe(true);
   });
+
+  it("rejects objectives whose ID rank segment disagrees with rank field", () => {
+    const parsed = CurriculumRegistrySchema.safeParse({
+      schemaVersion: 1,
+      pillars: [{ id: "D", name: "Deduction", guide: "D.md" }],
+      units: {
+        D5: {
+          pillar: "D",
+          kidName: "Truth and lies",
+          formalName: "Contradiction",
+          opensAt: "R1",
+          card: { rule: "Test one true", example: "Clashing stories" },
+          objectives: { "D5.R1.a": { rank: "R2", text: "Check consistency" } },
+          traps: {},
+          patterns: {},
+        },
+      },
+    });
+    expect(parsed.success).toBe(false);
+  });
 });

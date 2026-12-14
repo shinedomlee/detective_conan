@@ -1,5 +1,6 @@
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import type { CaseProgramV1, LogEntry, VMSnapshot } from "@dc/core";
+import { BackupControls } from "../shell/BackupControls.js";
 
 export interface DebugOverlayProps {
   open: boolean;
@@ -30,22 +31,6 @@ export const DebugOverlay: React.FC<DebugOverlayProps> = ({
 }) => {
   const labelNames = Object.keys(program.labels).sort();
   const [selectedLabel, setSelectedLabel] = useState<string>(labelNames[0] ?? "");
-  const [importStatus, setImportStatus] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file || !onImportBackup) return;
-    try {
-      const text = await file.text();
-      const result = await onImportBackup(text);
-      setImportStatus(result.ok ? "Restored save JSON." : `Import failed: ${result.error ?? "unknown error"}`);
-    } catch (err) {
-      setImportStatus(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      event.target.value = "";
-    }
-  }
 
   if (!open) return null;
 
@@ -138,47 +123,18 @@ export const DebugOverlay: React.FC<DebugOverlayProps> = ({
         <button type="button" className="control-btn" onClick={onRecoverSafe}>
           Recover beat start
         </button>
-        <button type="button" className="control-btn" onClick={onExportBackup}>
-          Export JSON
-        </button>
-        {onImportBackup && (
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json"
-              className="visually-hidden"
-              aria-label="Import save JSON in debug overlay"
-              onChange={(e) => {
-                void handleFileChange(e);
-              }}
-            />
-            <button
-              type="button"
-              className="control-btn"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Import JSON
-            </button>
-          </>
-        )}
         <button type="button" className="control-btn" onClick={onRestartCase}>
           Reset Case
         </button>
       </div>
 
-      {importStatus && (
-        <div
-          role="status"
-          style={{
-            fontSize: "0.75rem",
-            fontWeight: 700,
-            color: importStatus.startsWith("Import failed") ? "var(--comic-red)" : "var(--comic-green)",
-          }}
-        >
-          {importStatus}
-        </div>
-      )}
+      <BackupControls
+        exportLabel="Export JSON"
+        importLabel="Import JSON"
+        importAriaLabel="Import save JSON in debug overlay"
+        onExportBackup={onExportBackup}
+        {...(onImportBackup ? { onImportBackup } : {})}
+      />
 
       <div>
         <div style={{ fontSize: "0.75rem", fontWeight: 800, color: "var(--comic-muted)", marginBottom: "0.3rem" }}>

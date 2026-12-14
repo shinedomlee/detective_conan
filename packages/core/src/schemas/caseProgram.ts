@@ -4,6 +4,7 @@ import {
   CurriculumRegistrySchema,
   RankSchema,
   SettingsRegistrySchema,
+  UpcomingCaseEntrySchema,
 } from "./registry.js";
 
 export const BeatSchema = z.enum(["hook", "model", "try", "prove", "name", "carry"]);
@@ -250,6 +251,7 @@ export const PackManifestSchema = z.object({
   formatVersion: z.literal("0.1"),
   packId: z.string(),
   title: z.string(),
+  description: z.string().min(1).optional(),
   rank: RankSchema,
   setting: z.string(),
   cases: z.array(
@@ -258,8 +260,14 @@ export const PackManifestSchema = z.object({
       order: z.number().int().positive(),
       file: z.string(),
       sha256: z.string().regex(/^[0-9a-f]{64}$/),
+      title: z.string().min(1).optional(),
+      summary: z.string().min(1).optional(),
+      units: z.array(z.string().min(1)).optional(),
+      assesses: z.array(z.string().min(1)).optional(),
+      minutes: z.number().positive().optional(),
     })
   ),
+  upcoming: z.array(UpcomingCaseEntrySchema).optional(),
 });
 export type PackManifest = z.output<typeof PackManifestSchema>;
 

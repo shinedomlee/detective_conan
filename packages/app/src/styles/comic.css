@@ -593,3 +593,383 @@ dialog.evidence-drawer::backdrop {
     animation: none !important;
   }
 }
+
+/* Welcome & Casebook List Page */
+.welcome-main {
+  padding-bottom: 2.25rem;
+}
+
+.welcome-hero {
+  padding: 1.25rem 1.35rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1.25rem;
+  background: linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
+}
+
+.welcome-hero__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.welcome-hero__eyebrow {
+  font-size: 0.78em;
+  font-weight: 800;
+  color: var(--comic-cobalt);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.welcome-hero__title {
+  font-size: 1.45em;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.welcome-hero__desc {
+  margin: 0;
+  font-size: 0.96em;
+  font-weight: 600;
+  color: var(--comic-muted);
+}
+
+.welcome-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.welcome-stat-chip {
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--comic-ink);
+  background: var(--comic-paper);
+  font-size: 0.76em;
+  font-weight: 800;
+}
+
+.welcome-hero__art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.welcome-main .comic-btn {
+  font-size: 0.9em;
+}
+
+.welcome-main .control-btn {
+  font-size: 0.78em;
+}
+
+.filter-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.filter-bar .control-btn[aria-pressed="true"] {
+  background: var(--comic-cobalt);
+  color: #ffffff;
+  border-color: var(--comic-ink);
+}
+
+.case-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.case-card {
+  padding: 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  background: var(--comic-paper);
+}
+
+.case-card--locked {
+  background: var(--comic-tint);
+}
+
+.case-card__header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.case-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.case-card__num {
+  font-size: 0.76em;
+  font-weight: 800;
+  color: var(--comic-cobalt);
+}
+
+.case-card__title {
+  font-size: 1.15em;
+  font-weight: 900;
+  line-height: 1.25;
+}
+
+.status-pill {
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--comic-ink);
+  font-size: 0.72em;
+  font-weight: 800;
+}
+
+.status-pill--ready {
+  background: var(--comic-sky);
+  color: var(--comic-cobalt);
+}
+
+.status-pill--active {
+  background: var(--comic-amber-soft);
+  color: var(--comic-amber-text);
+}
+
+.status-pill--done {
+  background: var(--comic-emerald-soft);
+  color: var(--comic-emerald-text);
+}
+
+.status-pill--locked {
+  background: #e2e8f0;
+  color: var(--comic-muted);
+}
+
+.case-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  flex: 1;
+}
+
+.case-card__summary {
+  margin: 0;
+  font-size: 0.92em;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--comic-ink);
+}
+
+.topic-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.topic-section__label {
+  font-size: 0.72em;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--comic-muted);
+}
+
+.topic-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.topic-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.topic-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 8px;
+  border: 1.5px solid var(--comic-ink);
+  font-size: 0.76em;
+  font-weight: 800;
+  white-space: normal;
+  max-width: 100%;
+}
+
+.topic-chip--F {
+  background: #dbeafe;
+  color: #1e3a8a;
+}
+
+.topic-chip--D {
+  background: var(--comic-amber-soft);
+  color: var(--comic-amber-text);
+}
+
+.topic-chip--E,
+.topic-chip--I,
+.topic-chip--C {
+  background: var(--comic-emerald-soft);
+  color: var(--comic-emerald-text);
+}
+
+.topic-formal {
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--comic-muted);
+}
+
+/* Native <details> curriculum breakdown (Modern Web Guidance accordion pattern) */
+.case-teach-details {
+  border: 1.5px solid var(--comic-ink);
+  border-radius: 10px;
+  background: var(--comic-sky);
+  padding: 0.2rem 0.7rem;
+}
+
+.case-teach-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.84em;
+  font-weight: 800;
+  color: var(--comic-ink);
+}
+
+.case-teach-summary::-webkit-details-marker {
+  display: none;
+}
+
+.case-teach-summary::before {
+  content: "";
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  flex-shrink: 0;
+  border-right: 2.5px solid currentColor;
+  border-bottom: 2.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.case-teach-details[open] > .case-teach-summary::before {
+  transform: rotate(45deg);
+}
+
+@supports (interpolate-size: allow-keywords) {
+  .case-teach-details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+
+  .case-teach-details:not([open])::details-content {
+    block-size: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .case-teach-details::details-content {
+      transition: block-size 240ms ease-in-out, content-visibility 240ms ease-in-out allow-discrete;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .case-teach-summary::before {
+    transition: transform 180ms ease;
+  }
+}
+
+.case-teach-content {
+  padding: 0.25rem 0 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  border-top: 1.5px dashed var(--comic-border-soft);
+}
+
+.teach-unit-block {
+  font-size: 0.82em;
+  line-height: 1.45;
+}
+
+.teach-unit-head {
+  font-weight: 800;
+  color: var(--comic-cobalt);
+  margin-bottom: 0.2rem;
+}
+
+.teach-unit-rule,
+.teach-unit-example {
+  margin: 0.15rem 0;
+}
+
+.teach-unit-objectives {
+  margin: 0.25rem 0 0;
+  padding-left: 1.15rem;
+  color: var(--comic-muted);
+  font-weight: 600;
+}
+
+.case-card__footer {
+  margin-top: auto;
+  padding-top: 0.2rem;
+}
+
+.locked-pill {
+  min-height: 44px;
+  padding: 0.5rem 0.85rem;
+  border-radius: 10px;
+  border: 1.5px dashed var(--comic-muted);
+  background: var(--comic-paper);
+  color: var(--comic-muted);
+  font-size: 0.84em;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.welcome-backup-bar {
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.welcome-backup-label {
+  font-size: 0.85em;
+  font-weight: 800;
+  color: var(--comic-muted);
+}
+
+@media (max-width: 720px) {
+  .welcome-hero {
+    grid-template-columns: 1fr;
+  }
+  .welcome-hero__art {
+    display: none;
+  }
+}

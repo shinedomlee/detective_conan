@@ -132,12 +132,29 @@ async function run(): Promise<void> {
 
     const outFileName = entry.file.replace(/\.case\.md$/, ".case.json");
     fs.writeFileSync(path.join(outDir, outFileName), res.json, "utf8");
+    const caseTitle = res.program.strings[hdr.titleKey] ?? hdr.id;
     artifacts.push({
       id: entry.id,
       order: entry.order,
       fileName: outFileName,
       jsonText: res.json,
+      title: caseTitle,
+      ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
+      units: hdr.units,
+      assesses: hdr.assesses,
+      minutes: hdr.minutes,
     });
+  }
+
+  for (const up of manifest.upcoming ?? []) {
+    for (const unitId of up.units) {
+      if (!registries.curriculum.units[unitId]) {
+        console.error(
+          `[ERROR CC-03] casebook.yaml upcoming entry '${up.id}': Unknown curriculum unit '${unitId}'.`
+        );
+        failed = true;
+      }
+    }
   }
 
   if (failed) {

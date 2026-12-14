@@ -5,6 +5,11 @@ export interface CompiledCaseArtifact {
   order: number;
   fileName: string;
   jsonText: string;
+  title?: string;
+  summary?: string;
+  units?: string[];
+  assesses?: string[];
+  minutes?: number;
 }
 
 /**
@@ -36,6 +41,17 @@ export async function buildPackManifest(
     seenOrders.add(art.order);
   }
 
+  for (const up of manifest.upcoming ?? []) {
+    if (seenIds.has(up.id)) {
+      throw new Error(`Duplicate case ID '${up.id}' in pack '${manifest.id}'.`);
+    }
+    if (seenOrders.has(up.order)) {
+      throw new Error(`Duplicate case order '${up.order}' in pack '${manifest.id}'.`);
+    }
+    seenIds.add(up.id);
+    seenOrders.add(up.order);
+  }
+
   const encoder = new TextEncoder();
   const sorted = [...artifacts].sort((a, b) => a.order - b.order);
   const cases = await Promise.all(
@@ -44,15 +60,26 @@ export async function buildPackManifest(
       order: art.order,
       file: art.fileName,
       sha256: await computeSha256Hex(encoder.encode(art.jsonText)),
+      ...(art.title !== undefined ? { title: art.title } : {}),
+      ...(art.summary !== undefined ? { summary: art.summary } : {}),
+      ...(art.units !== undefined ? { units: art.units } : {}),
+      ...(art.assesses !== undefined ? { assesses: art.assesses } : {}),
+      ...(art.minutes !== undefined ? { minutes: art.minutes } : {}),
     }))
   );
+
+  const upcomingSorted = manifest.upcoming
+    ? [...manifest.upcoming].sort((a, b) => a.order - b.order)
+    : undefined;
 
   return PackManifestSchema.parse({
     formatVersion: "0.1",
     packId: manifest.id,
     title: manifest.title,
+    ...(manifest.description !== undefined ? { description: manifest.description } : {}),
     rank: manifest.rank,
     setting: manifest.setting,
     cases,
+    ...(upcomingSorted !== undefined && upcomingSorted.length > 0 ? { upcoming: upcomingSorted } : {}),
   });
 }

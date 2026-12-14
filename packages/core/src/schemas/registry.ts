@@ -61,12 +61,20 @@ export const CurriculumRegistrySchema = z
           message: `Unit ${unitId} references unknown pillar '${unit.pillar}'`,
         });
       }
-      for (const objId of Object.keys(unit.objectives)) {
+      for (const [objId, obj] of Object.entries(unit.objectives)) {
         if (!objId.startsWith(`${unitId}.`)) {
           ctx.addIssue({
             code: "custom",
             path: ["units", unitId, "objectives", objId],
             message: `Objective '${objId}' must start with '${unitId}.'`,
+          });
+        }
+        const rankMatch = /\.R([1-4])\./.exec(objId);
+        if (rankMatch && `R${rankMatch[1]}` !== obj.rank) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["units", unitId, "objectives", objId, "rank"],
+            message: `Objective '${objId}' has rank '${obj.rank}' conflicting with ID rank 'R${rankMatch[1]}'`,
           });
         }
       }
@@ -132,10 +140,21 @@ export const SettingsRegistrySchema = z.object({
 });
 export type SettingsRegistry = z.output<typeof SettingsRegistrySchema>;
 
+export const UpcomingCaseEntrySchema = z.object({
+  id: z.string().min(1),
+  order: z.number().int().positive(),
+  title: z.string().min(1),
+  summary: z.string().min(1),
+  units: z.array(z.string().min(1)).min(1),
+  minutes: z.number().positive().optional(),
+});
+export type UpcomingCaseEntry = z.output<typeof UpcomingCaseEntrySchema>;
+
 export const CasebookManifestSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string().min(1),
   title: z.string().min(1),
+  description: z.string().min(1).optional(),
   rank: RankSchema,
   setting: z.string().min(1),
   cases: z.array(
@@ -143,7 +162,9 @@ export const CasebookManifestSchema = z.object({
       id: z.string().min(1),
       order: z.number().int().positive(),
       file: z.string().min(1),
+      summary: z.string().min(1).optional(),
     })
   ),
+  upcoming: z.array(UpcomingCaseEntrySchema).optional(),
 });
 export type CasebookManifest = z.output<typeof CasebookManifestSchema>;

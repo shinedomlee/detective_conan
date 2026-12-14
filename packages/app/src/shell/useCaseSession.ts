@@ -4,7 +4,9 @@ import {
   VMSnapshotSchema,
   getTeachingPolicy,
   type CaseProgramV1,
+  type EarnedCardRecord,
   type LogEntry,
+  type PackManifest,
   type PlayEvent,
   type Profile,
   type RuntimeRegistries,
@@ -36,15 +38,62 @@ export interface UseCaseSessionDeps {
 
 export type SessionLoadState =
   | { status: "loading" }
-  | { status: "error"; code: string; message: string }
+  | { status: "error"; code: string; message: string; canReturnToCasebook: boolean }
+  | {
+      status: "welcome";
+      profile: Profile;
+      manifest: PackManifest;
+      registries: RuntimeRegistries;
+      snapshotsByCaseId: Record<string, VMSnapshot>;
+      earnedCards: EarnedCardRecord[];
+    }
   | {
       status: "ready";
       profile: Profile;
-      program: CaseProgramV1;
+      manifest: PackManifest;
       registries: RuntimeRegistries;
+      program: CaseProgramV1;
       snapshot: VMSnapshot;
       events: PlayEvent[];
     };
+
+function readRequestedCaseId(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("case");
+  return raw && raw.trim().length > 0 ? raw.trim() : null;
+}
+
+function updateBrowserCaseParam(caseId: string | null): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (caseId) {
+    url.searchParams.set("case", caseId);
+  } else {
+    url.searchParams.delete("case");
+  }
+  window.history.pushState({ caseId }, "", `${url.pathname}${url.search}${url.hash}`);
+}
+
+async function loadCatalogProgress(
+  storage: StoragePort,
+  profileId: string,
+  manifest: PackManifest
+): Promise<{ snapshotsByCaseId: Record<string, VMSnapshot>; earnedCards: EarnedCardRecord[] }> {
+  const [snapList, earnedCards] = await Promise.all([
+    Promise.all(manifest.cases.map((c) => storage.getSnapshot(profileId, c.id))),
+    storage.listCards(profileId),
+  ]);
+  const snapshotsByCaseId: Record<string, VMSnapshot> = {};
+  manifest.cases.forEach((c, idx) => {
+    const raw = snapList[idx];
+    if (!raw) return;
+    const parsed = VMSnapshotSchema.safeParse(raw);
+    if (parsed.success) {
+      snapshotsByCaseId[c.id] = parsed.data;
+    }
+  });
+  return { snapshotsByCaseId, earnedCards };
+}
 
 function makeDefaultProfile(): Profile {
   return {
@@ -88,8 +137,15 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
 
   const pendingDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingDraftSnapshotRef = useRef<VMSnapshot | null>(null);
+  const programCacheRef = useRef<Map<string, CaseProgramV1>>(new Map());
+  const cachedMetaRef = useRef<{
+    profile: Profile;
+    manifest: PackManifest;
+    registries: RuntimeRegistries;
+  } | null>(null);
   const eventCounterRef = useRef(0);
   const restartingRef = useRef(false);
+  const navSeqRef = useRef(0);
 
   const syncLogs = useCallback(() => {
     setLogs(logger.entries());
@@ -143,16 +199,75 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     };
   }, [flushPendingDraft]);
 
+  const buildReadyCaseState = useCallback(
+    async (
+      caseId: string,
+      profile: Profile,
+      manifest: PackManifest,
+      registries: RuntimeRegistries
+    ): Promise<SessionLoadState> => {
+      const entry = manifest.cases.find((c) => c.id === caseId);
+      if (!entry) {
+        throw new PackLoadError(
+          "INVALID_MANIFEST",
+          `Case '${caseId}' was not found in pack '${manifest.packId}'.`
+        );
+      }
+
+      const base = import.meta.env.BASE_URL.endsWith("/")
+        ? import.meta.env.BASE_URL
+        : `${import.meta.env.BASE_URL}/`;
+      const baseUrl = deps.packBaseUrl ?? `${base}packs/cb1-airport`;
+
+      let program = programCacheRef.current.get(entry.id);
+      if (!program) {
+        program = await loadVerifiedCaseProgram({
+          baseUrl,
+          entry,
+          availableComponents: AVAILABLE_COMPONENTS,
+        });
+        programCacheRef.current.set(entry.id, program);
+      }
+
+      const existingSnapshot = await storage.getSnapshot(profile.id, program.header.id);
+      let snapshot: VMSnapshot;
+      if (existingSnapshot && existingSnapshot.caseVersion === program.header.version) {
+        snapshot = VMSnapshotSchema.parse(existingSnapshot);
+      } else {
+        snapshot = initVM({
+          profileId: profile.id,
+          program,
+          policy: getTeachingPolicy(program.header.rank),
+          deps: { logger },
+        }).state;
+        await storage.saveSnapshot(snapshot);
+      }
+
+      const events = await storage.listEvents(profile.id, program.header.id);
+
+      return {
+        status: "ready",
+        profile,
+        manifest,
+        registries,
+        program,
+        snapshot,
+        events,
+      };
+    },
+    [deps.packBaseUrl, logger, storage]
+  );
+
   useEffect(() => {
     let cancelled = false;
     const base = import.meta.env.BASE_URL.endsWith("/")
       ? import.meta.env.BASE_URL
       : `${import.meta.env.BASE_URL}/`;
     const manifestUrl = deps.packManifestUrl ?? `${base}packs/cb1-airport/pack.json`;
-    const baseUrl = deps.packBaseUrl ?? `${base}packs/cb1-airport`;
     const registriesUrl = deps.registriesUrl ?? `${base}registries/registries.json`;
 
     async function boot() {
+      const seq = ++navSeqRef.current;
       try {
         void requestPersistentStorage();
         const [registries, manifest] = await Promise.all([
@@ -160,16 +275,9 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
           loadPackManifest(manifestUrl),
         ]);
 
-        const firstEntry = manifest.cases[0];
-        if (!firstEntry) {
+        if (manifest.cases.length === 0) {
           throw new PackLoadError("INVALID_MANIFEST", "Pack contains no cases.");
         }
-
-        const program = await loadVerifiedCaseProgram({
-          baseUrl,
-          entry: firstEntry,
-          availableComponents: AVAILABLE_COMPONENTS,
-        });
 
         let profile = await storage.getProfile(DEFAULT_PROFILE_ID);
         if (!profile) {
@@ -177,63 +285,107 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
           await storage.saveProfile(profile);
         }
 
-        const existingSnapshot = await storage.getSnapshot(profile.id, program.header.id);
-        let snapshot: VMSnapshot;
-        if (existingSnapshot && existingSnapshot.caseVersion === program.header.version) {
-          snapshot = VMSnapshotSchema.parse(existingSnapshot);
+        cachedMetaRef.current = { profile, manifest, registries };
+
+        const requestedCaseId = readRequestedCaseId();
+        let initialState: SessionLoadState;
+        if (requestedCaseId && manifest.cases.some((c) => c.id === requestedCaseId)) {
+          initialState = await buildReadyCaseState(requestedCaseId, profile, manifest, registries);
         } else {
-          const policy = getTeachingPolicy(program.header.rank);
-          const initRes = initVM({
-            profileId: profile.id,
-            program,
-            policy,
-            deps: { logger },
-          });
-          snapshot = initRes.state;
-          await storage.saveSnapshot(snapshot);
+          const progress = await loadCatalogProgress(storage, profile.id, manifest);
+          initialState = {
+            status: "welcome",
+            profile,
+            manifest,
+            registries,
+            snapshotsByCaseId: progress.snapshotsByCaseId,
+            earnedCards: progress.earnedCards,
+          };
         }
 
-        const events = await storage.listEvents(profile.id, program.header.id);
-        if (cancelled) return;
-
-        setSession({
-          status: "ready",
-          profile,
-          program,
-          registries,
-          snapshot,
-          events,
-        });
+        if (cancelled || seq !== navSeqRef.current) return;
+        sessionRef.current = initialState;
+        setSession(initialState);
         syncLogs();
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || seq !== navSeqRef.current) return;
         const code = err instanceof PackLoadError ? err.code : "LOAD_FAILED";
         const message = err instanceof Error ? err.message : String(err);
         logger.error("loader", message, { code });
         syncLogs();
-        setSession({ status: "error", code, message });
+        setSession({
+          status: "error",
+          code,
+          message,
+          canReturnToCasebook: cachedMetaRef.current !== null,
+        });
       }
     }
 
+    const handlePopState = () => {
+      void (async () => {
+        const meta = cachedMetaRef.current;
+        if (!meta) return;
+        const seq = ++navSeqRef.current;
+        speech.cancel();
+        await flushPendingDraft();
+        if (cancelled || seq !== navSeqRef.current) return;
+
+        const requestedCaseId = readRequestedCaseId();
+        try {
+          if (requestedCaseId && meta.manifest.cases.some((c) => c.id === requestedCaseId)) {
+            const nextState = await buildReadyCaseState(
+              requestedCaseId,
+              meta.profile,
+              meta.manifest,
+              meta.registries
+            );
+            if (cancelled || seq !== navSeqRef.current) return;
+            sessionRef.current = nextState;
+            setSession(nextState);
+            setResetNonce((n) => n + 1);
+          } else {
+            const progress = await loadCatalogProgress(storage, meta.profile.id, meta.manifest);
+            if (cancelled || seq !== navSeqRef.current) return;
+            const nextState: SessionLoadState = {
+              status: "welcome",
+              profile: meta.profile,
+              manifest: meta.manifest,
+              registries: meta.registries,
+              snapshotsByCaseId: progress.snapshotsByCaseId,
+              earnedCards: progress.earnedCards,
+            };
+            sessionRef.current = nextState;
+            setSession(nextState);
+          }
+          syncLogs();
+        } catch (err) {
+          if (cancelled || seq !== navSeqRef.current) return;
+          const code = err instanceof PackLoadError ? err.code : "LOAD_FAILED";
+          const message = err instanceof Error ? err.message : String(err);
+          logger.error("loader", message, { code });
+          syncLogs();
+          setSession({
+            status: "error",
+            code,
+            message,
+            canReturnToCasebook: true,
+          });
+        }
+      })();
+    };
+
+    window.addEventListener("popstate", handlePopState);
     void boot();
     return () => {
       cancelled = true;
+      window.removeEventListener("popstate", handlePopState);
     };
-  }, [deps.packBaseUrl, deps.packManifestUrl, deps.registriesUrl, logger, storage, syncLogs]);
+  }, [buildReadyCaseState, deps.packManifestUrl, deps.registriesUrl, flushPendingDraft, logger, speech, storage, syncLogs]);
 
   const unlockSpeech = useCallback(() => {
     speech.unlock();
   }, [speech]);
-
-  const speakText = useCallback(
-    (text: string, voiceHint?: string) => {
-      const cur = sessionRef.current;
-      if (cur.status !== "ready" || !cur.profile.settings.readAloud) return;
-      speech.unlock();
-      speech.speak(text, voiceHint ? { voiceHint } : undefined);
-    },
-    [speech]
-  );
 
   const speakManual = useCallback(
     (text: string) => {
@@ -383,7 +535,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
 
   const toggleReadAloud = useCallback(() => {
     const cur = sessionRef.current;
-    if (cur.status !== "ready") return;
+    if (cur.status !== "ready" && cur.status !== "welcome") return;
     speech.unlock();
     const nextReadAloud = !cur.profile.settings.readAloud;
     if (!nextReadAloud) {
@@ -393,6 +545,9 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       ...cur.profile,
       settings: { ...cur.profile.settings, readAloud: nextReadAloud },
     };
+    if (cachedMetaRef.current) {
+      cachedMetaRef.current = { ...cachedMetaRef.current, profile: nextProfile };
+    }
     const nextState: SessionLoadState = { ...cur, profile: nextProfile };
     sessionRef.current = nextState;
     setSession(nextState);
@@ -402,11 +557,14 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
   const setTextSize = useCallback(
     (textSize: "s" | "m" | "l") => {
       const cur = sessionRef.current;
-      if (cur.status !== "ready") return;
+      if (cur.status !== "ready" && cur.status !== "welcome") return;
       const nextProfile: Profile = {
         ...cur.profile,
         settings: { ...cur.profile.settings, textSize },
       };
+      if (cachedMetaRef.current) {
+        cachedMetaRef.current = { ...cachedMetaRef.current, profile: nextProfile };
+      }
       const nextState: SessionLoadState = { ...cur, profile: nextProfile };
       sessionRef.current = nextState;
       setSession(nextState);
@@ -414,6 +572,75 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     },
     [reportStorageError, storage]
   );
+
+  const openCase = useCallback(
+    async (caseId: string) => {
+      const meta = cachedMetaRef.current;
+      if (!meta || !meta.manifest.cases.some((c) => c.id === caseId)) return;
+
+      const seq = ++navSeqRef.current;
+      try {
+        speech.unlock();
+        speech.cancel();
+        await flushPendingDraft();
+        if (seq !== navSeqRef.current) return;
+
+        const nextState = await buildReadyCaseState(
+          caseId,
+          meta.profile,
+          meta.manifest,
+          meta.registries
+        );
+        if (seq !== navSeqRef.current) return;
+        updateBrowserCaseParam(caseId);
+        sessionRef.current = nextState;
+        setSession(nextState);
+        setResetNonce((n) => n + 1);
+        syncLogs();
+      } catch (err) {
+        if (seq !== navSeqRef.current) return;
+        const code = err instanceof PackLoadError ? err.code : "LOAD_FAILED";
+        const message = err instanceof Error ? err.message : String(err);
+        logger.error("loader", message, { code });
+        syncLogs();
+        setSession({
+          status: "error",
+          code,
+          message,
+          canReturnToCasebook: true,
+        });
+      }
+    },
+    [buildReadyCaseState, flushPendingDraft, logger, speech, syncLogs]
+  );
+
+  const returnToWelcome = useCallback(async () => {
+    const meta = cachedMetaRef.current;
+    if (!meta) return;
+    const seq = ++navSeqRef.current;
+    try {
+      speech.cancel();
+      await flushPendingDraft();
+      if (seq !== navSeqRef.current) return;
+      const progress = await loadCatalogProgress(storage, meta.profile.id, meta.manifest);
+      if (seq !== navSeqRef.current) return;
+      updateBrowserCaseParam(null);
+      const nextState: SessionLoadState = {
+        status: "welcome",
+        profile: meta.profile,
+        manifest: meta.manifest,
+        registries: meta.registries,
+        snapshotsByCaseId: progress.snapshotsByCaseId,
+        earnedCards: progress.earnedCards,
+      };
+      sessionRef.current = nextState;
+      setSession(nextState);
+      syncLogs();
+    } catch (err) {
+      if (seq !== navSeqRef.current) return;
+      reportStorageError("Return to Casebook failed", err);
+    }
+  }, [flushPendingDraft, reportStorageError, speech, storage, syncLogs]);
 
   const restartCase = useCallback(async () => {
     if (restartingRef.current) return;
@@ -461,7 +688,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
   const importBackup = useCallback(
     async (jsonText: string): Promise<{ ok: boolean; error?: string }> => {
       const cur = sessionRef.current;
-      if (cur.status !== "ready") {
+      if (cur.status !== "ready" && cur.status !== "welcome") {
         return { ok: false, error: "Session is not ready yet." };
       }
       try {
@@ -472,25 +699,41 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
 
         const reloadedProfile =
           (await storage.getProfile(DEFAULT_PROFILE_ID)) ?? cur.profile;
-        let reloadedSnap = await storage.getSnapshot(reloadedProfile.id, cur.program.header.id);
-        if (!reloadedSnap || reloadedSnap.caseVersion !== cur.program.header.version) {
-          reloadedSnap = initVM({
-            profileId: reloadedProfile.id,
-            program: cur.program,
-            policy: getTeachingPolicy(cur.program.header.rank),
-            deps: { logger },
-          }).state;
-          await storage.saveSnapshot(reloadedSnap);
+        if (cachedMetaRef.current) {
+          cachedMetaRef.current = { ...cachedMetaRef.current, profile: reloadedProfile };
         }
-        const reloadedEvents = await storage.listEvents(reloadedProfile.id, cur.program.header.id);
-        const nextState: SessionLoadState = {
-          ...cur,
-          profile: reloadedProfile,
-          snapshot: reloadedSnap,
-          events: reloadedEvents,
-        };
-        sessionRef.current = nextState;
-        setSession(nextState);
+        const progress = await loadCatalogProgress(storage, reloadedProfile.id, cur.manifest);
+
+        if (cur.status === "ready") {
+          let reloadedSnap = await storage.getSnapshot(reloadedProfile.id, cur.program.header.id);
+          if (!reloadedSnap || reloadedSnap.caseVersion !== cur.program.header.version) {
+            reloadedSnap = initVM({
+              profileId: reloadedProfile.id,
+              program: cur.program,
+              policy: getTeachingPolicy(cur.program.header.rank),
+              deps: { logger },
+            }).state;
+            await storage.saveSnapshot(reloadedSnap);
+          }
+          const reloadedEvents = await storage.listEvents(reloadedProfile.id, cur.program.header.id);
+          const nextState: SessionLoadState = {
+            ...cur,
+            profile: reloadedProfile,
+            snapshot: reloadedSnap,
+            events: reloadedEvents,
+          };
+          sessionRef.current = nextState;
+          setSession(nextState);
+        } else {
+          const nextState: SessionLoadState = {
+            ...cur,
+            profile: reloadedProfile,
+            snapshotsByCaseId: progress.snapshotsByCaseId,
+            earnedCards: progress.earnedCards,
+          };
+          sessionRef.current = nextState;
+          setSession(nextState);
+        }
         syncLogs();
         return { ok: true };
       } catch (err) {
@@ -517,11 +760,12 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       dismissStorageWarning,
       logger,
       unlockSpeech,
-      speakText,
       speakManual,
       dispatchAction,
       toggleReadAloud,
       setTextSize,
+      openCase,
+      returnToWelcome,
       restartCase,
       exportBackup,
       importBackup,
@@ -535,12 +779,13 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       isSpeaking,
       logger,
       logs,
+      openCase,
       resetNonce,
       restartCase,
+      returnToWelcome,
       session,
       setTextSize,
       speakManual,
-      speakText,
       storageWarning,
       toggleReadAloud,
       unlockSpeech,

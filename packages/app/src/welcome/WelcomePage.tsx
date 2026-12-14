@@ -1,0 +1,311 @@
+import React, { useMemo, useState } from "react";
+import type { EarnedCardRecord, PackManifest, PillarId, Profile, RuntimeRegistries, VMSnapshot } from "@dc/core";
+import { BackupControls } from "../shell/BackupControls.js";
+import { IpadInstallBanner } from "../shell/IpadInstallBanner.js";
+import { TopBar } from "../shell/TopBar.js";
+import { buildCasebookCatalog, filterCatalogCases, type CaseCatalogEntry } from "./caseCatalog.js";
+
+export interface WelcomePageProps {
+  profile: Profile;
+  manifest: PackManifest;
+  registries: RuntimeRegistries;
+  snapshotsByCaseId: Record<string, VMSnapshot>;
+  earnedCards: readonly EarnedCardRecord[];
+  isSpeaking: boolean;
+  storageWarning: string | null;
+  onDismissStorageWarning: () => void;
+  onUnlockSpeech: () => void;
+  onToggleReadAloud: () => void;
+  onChangeTextSize: (size: "s" | "m" | "l") => void;
+  onOpenCase: (caseId: string) => void;
+  onExportBackup: () => void;
+  onImportBackup: (jsonText: string) => Promise<{ ok: boolean; error?: string }>;
+}
+
+function renderStatusBadge(item: CaseCatalogEntry): React.ReactNode {
+  if (!item.playable) {
+    return <span className="status-pill status-pill--locked">Coming Soon</span>;
+  }
+  if (item.status === "completed") {
+    return (
+      <span className="status-pill status-pill--done">
+        Solved ({item.stars ?? 3}/3 stars)
+      </span>
+    );
+  }
+  if (item.status === "in_progress") {
+    return (
+      <span className="status-pill status-pill--active">
+        In Progress ({item.stars ?? 3}/3 stars · {item.cluesFound} clues)
+      </span>
+    );
+  }
+  return <span className="status-pill status-pill--ready">Ready to Play</span>;
+}
+
+function getPlayButtonLabel(item: CaseCatalogEntry): string {
+  if (item.status === "in_progress") return "Continue Case";
+  if (item.status === "completed") return "Review / Replay";
+  return "Play Case";
+}
+
+function getHeroCtaLabel(item: CaseCatalogEntry): string {
+  if (item.status === "in_progress") return `Continue Case ${item.order}: ${item.title}`;
+  if (item.status === "completed") return `Review / Replay Case ${item.order}: ${item.title}`;
+  return `Start Case ${item.order}: ${item.title}`;
+}
+
+export const WelcomePage: React.FC<WelcomePageProps> = ({
+  profile,
+  manifest,
+  registries,
+  snapshotsByCaseId,
+  earnedCards,
+  isSpeaking,
+  storageWarning,
+  onDismissStorageWarning,
+  onUnlockSpeech,
+  onToggleReadAloud,
+  onChangeTextSize,
+  onOpenCase,
+  onExportBackup,
+  onImportBackup,
+}) => {
+  const [pillarFilter, setPillarFilter] = useState<PillarId | "all">("all");
+
+  const catalog = useMemo(() => {
+    const map = new Map(Object.entries(snapshotsByCaseId));
+    return buildCasebookCatalog({ manifest, registries, snapshots: map, earnedCards });
+  }, [earnedCards, manifest, registries, snapshotsByCaseId]);
+
+  const filteredCases = useMemo(
+    () => filterCatalogCases(catalog.cases, pillarFilter),
+    [catalog.cases, pillarFilter]
+  );
+
+  const resumeCase = catalog.resumeCaseId
+    ? catalog.cases.find((c) => c.id === catalog.resumeCaseId) ?? null
+    : null;
+
+  return (
+    <div
+      className="app-shell"
+      onPointerDownCapture={onUnlockSpeech}
+      onKeyDownCapture={onUnlockSpeech}
+    >
+      <TopBar
+        kicker={`Rank ${catalog.rank} | ${catalog.settingLabel}`}
+        title="Detective Conan Casebook"
+        showCaseProgress={false}
+        readAloud={profile.settings.readAloud}
+        isSpeaking={isSpeaking}
+        textSize={profile.settings.textSize}
+        onToggleReadAloud={onToggleReadAloud}
+        onChangeTextSize={onChangeTextSize}
+      />
+
+      <main className={`stage-main stage-main--${profile.settings.textSize} welcome-main`}>
+        <IpadInstallBanner />
+
+        {storageWarning && (
+          <div
+            role="status"
+            className="comic-panel-sm"
+            style={{
+              padding: "0.75rem 1rem",
+              background: "var(--comic-crimson-soft)",
+              borderColor: "var(--comic-crimson)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+            }}
+          >
+            <span style={{ fontWeight: 700, fontSize: "0.85rem" }}>{storageWarning}</span>
+            <button type="button" className="control-btn" onClick={onDismissStorageWarning}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <section className="comic-panel welcome-hero" data-testid="welcome-hero">
+          <div className="welcome-hero__copy">
+            <div className="welcome-hero__eyebrow">
+              Welcome, Detective {profile.name} · {catalog.packId}
+            </div>
+            <h2 className="welcome-hero__title">{catalog.title}</h2>
+            <p className="welcome-hero__desc">{catalog.description}</p>
+
+            <div className="welcome-stats">
+              <span className="welcome-stat-chip">
+                {catalog.playableCount} / {catalog.totalCount} cases ready
+              </span>
+              <span className="welcome-stat-chip">
+                {catalog.completedCount} solved
+              </span>
+              <span className="welcome-stat-chip">
+                {catalog.earnedCardsCount} Casebook cards
+              </span>
+            </div>
+
+            {resumeCase && (
+              <div>
+                <button
+                  type="button"
+                  className="comic-btn comic-btn--primary"
+                  data-testid="welcome-hero-cta"
+                  onClick={() => onOpenCase(resumeCase.id)}
+                >
+                  {getHeroCtaLabel(resumeCase)}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="welcome-hero__art" aria-hidden="true">
+            <svg viewBox="0 0 180 128" width="180" height="128">
+              <rect x="4" y="4" width="172" height="120" rx="14" fill="#DBEAFE" stroke="#0F172A" strokeWidth="3" />
+              <path d="M10 92 L170 92" stroke="#0F172A" strokeWidth="2.5" />
+              <rect x="24" y="44" width="38" height="48" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
+              <rect x="30" y="52" width="26" height="12" rx="2" fill="#93C5FD" stroke="#0F172A" strokeWidth="2" />
+              <path d="M68 62 L152 44 L144 58 L156 64 L106 72 L96 84 L86 72 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" strokeLinejoin="round" />
+              <circle cx="122" cy="30" r="14" fill="#FEF3C7" stroke="#0F172A" strokeWidth="2.5" />
+              <line x1="132" y1="40" x2="144" y2="52" stroke="#0F172A" strokeWidth="3.5" strokeLinecap="round" />
+              <circle cx="122" cy="30" r="5" fill="#1D4ED8" />
+            </svg>
+          </div>
+        </section>
+
+        <section className="filter-section" aria-label="Filter cases by logic topic pillar">
+          <div className="filter-bar" role="group" aria-label="Reasoning pillars">
+            <button
+              type="button"
+              className="control-btn"
+              data-testid="filter-pillar-all"
+              aria-pressed={pillarFilter === "all"}
+              onClick={() => setPillarFilter("all")}
+            >
+              All Topics ({catalog.totalCount})
+            </button>
+            {catalog.pillars.map((pillar) => (
+              <button
+                key={pillar.id}
+                type="button"
+                className="control-btn"
+                data-testid={`filter-pillar-${pillar.id}`}
+                aria-pressed={pillarFilter === pillar.id}
+                onClick={() => setPillarFilter(pillar.id)}
+              >
+                {pillar.name} ({pillar.caseCount})
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="case-grid" aria-label="Casebook cases">
+          {filteredCases.map((item) => (
+            <article
+              key={item.id}
+              className={`comic-panel case-card${item.playable ? "" : " case-card--locked"}`}
+              data-testid={`case-card-${item.id}`}
+            >
+              <header className="case-card__header">
+                <div className="case-card__meta">
+                  <span className="case-card__num">
+                    Case {item.order} · ~{item.minutes} min
+                  </span>
+                  {renderStatusBadge(item)}
+                </div>
+                <h3 className="case-card__title">{item.title}</h3>
+              </header>
+
+              <div className="case-card__body">
+                <p className="case-card__summary">{item.summary}</p>
+
+                {item.topics.length > 0 && (
+                  <>
+                    <div className="topic-section">
+                      <div className="topic-section__label">Logic &amp; Reasoning Topics</div>
+                      <ul className="topic-list">
+                        {item.topics.map((topic) => (
+                          <li key={topic.unitId} className="topic-row">
+                            <span className={`topic-chip topic-chip--${topic.pillarId}`}>
+                              {topic.unitId} · {topic.kidName}
+                            </span>
+                            <span className="topic-formal">{topic.formalName}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <details className="case-teach-details" data-testid={`case-teach-${item.id}`}>
+                      <summary className="case-teach-summary">
+                        <span>
+                          What this teaches ({item.topics.length}{" "}
+                          {item.topics.length === 1 ? "topic" : "topics"})
+                        </span>
+                      </summary>
+                      <div className="case-teach-content">
+                        {item.topics.map((topic) => (
+                          <div key={topic.unitId} className="teach-unit-block">
+                            <div className="teach-unit-head">
+                              {topic.pillarName} · {topic.unitId} — {topic.formalName}
+                            </div>
+                            <p className="teach-unit-rule">
+                              <strong>Detective rule:</strong> {topic.rule}
+                            </p>
+                            <p className="teach-unit-example">
+                              <strong>Example:</strong> {topic.example}
+                            </p>
+                            {topic.objectives.length > 0 && (
+                              <ul className="teach-unit-objectives">
+                                {topic.objectives.map((objText, idx) => (
+                                  <li key={idx}>{objText}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  </>
+                )}
+              </div>
+
+              <footer className="case-card__footer">
+                {item.playable ? (
+                  <button
+                    type="button"
+                    className="comic-btn comic-btn--primary"
+                    style={{ width: "100%" }}
+                    data-testid={`play-case-${item.id}`}
+                    onClick={() => onOpenCase(item.id)}
+                  >
+                    {getPlayButtonLabel(item)}
+                  </button>
+                ) : (
+                  <div className="locked-pill" data-testid={`locked-case-${item.id}`}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    <span>Coming Soon in Casebook 1 (M2)</span>
+                  </div>
+                )}
+              </footer>
+            </article>
+          ))}
+        </section>
+
+        <section className="comic-panel-sm welcome-backup-bar" aria-label="Save backup">
+          <span className="welcome-backup-label">Local iPad &amp; browser save backup</span>
+          <BackupControls
+            importAriaLabel="Import save JSON on welcome page"
+            onExportBackup={onExportBackup}
+            onImportBackup={onImportBackup}
+          />
+        </section>
+      </main>
+    </div>
+  );
+};

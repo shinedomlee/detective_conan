@@ -36,7 +36,12 @@
 6. **Playwright E2E Suite (`tests/e2e/`)**
    - `playwright.config.ts`: `ipad-landscape` (`1180×820`) and `phone-portrait` (`390×844`) touch projects.
    - `tests/e2e/components.spec.ts`: sandbox drag + tap verification for all 3 M1 components.
-   - `tests/e2e/case1.spec.ts`: full Case 1 vertical slice including settings, traps `F1-T3` & `F1-T1`, mid-case reload recovery, Clue Board `<dialog>`, `@worked-item` hint, wrong-accusation star cost, Rank 1 Watson unproved gate, proved `K1+K2` accusation, Backup JSON export/import roundtrip, Parent Peek telemetry, and Debug Overlay.
+   - `tests/e2e/case1.spec.ts`: Welcome page catalog (8 cards, logic chips/formal subtitles, non-exclusive `<details>` disclosures, pillar filtering, S/M/L text scaling, `goBack`/`goForward` `popstate` sync, backup export/import), plus full Case 1 vertical slice including settings, traps `F1-T3` & `F1-T1`, mid-case reload recovery, Clue Board `<dialog>`, `@worked-item` hint, wrong-accusation star cost, Rank 1 Watson unproved gate, proved `K1+K2` accusation, Parent Peek telemetry, and Debug Overlay.
+
+7. **Welcome & Casebook List Page (`@dc/core`, `@dc/compiler`, `content/`, `@dc/app`)**
+   - Extended `CasebookManifestSchema` (`packages/core/src/schemas/registry.ts`) and `PackManifestSchema` (`packages/core/src/schemas/caseProgram.ts`) with backwards-compatible optional `description`, playable `summary`/`title`/`units`/`assesses`/`minutes`, and `upcoming` entries; enforced objective ID rank alignment in `CurriculumRegistrySchema`.
+   - Extended `buildPackManifest` and `casec pack` (`packages/compiler/src/pack/packBuilder.ts`, `cli.ts`) to emit case metadata and validate upcoming curriculum unit IDs; populated `D2`–`D6` in `content/registries/curriculum.yaml` and the full Casebook 1 (`CB1-01`–`CB1-08`) lineup in `content/casebooks/cb1-airport/casebook.yaml`.
+   - Added pure zero-I/O catalog projector `buildCasebookCatalog` / `filterCatalogCases` (`packages/app/src/welcome/caseCatalog.ts` + `caseCatalog.test.ts`), `WelcomePage` (`packages/app/src/welcome/WelcomePage.tsx`), shared `TopBar` + `BackupControls` (`packages/app/src/shell/BackupControls.tsx`), and sequence-guarded `?case=` / `popstate` routing in `useCaseSession.ts` with `"Cases"` / `"Back to Casebook"` navigation controls.
 
 ---
 
@@ -56,15 +61,27 @@ Reviewed independently by subagent `bfe1365c-f109-429e-a197-20d60d079ae5` (`pro`
 | **P1-8** | Changelog stale & E2E missing star-cost (`TA-08`), `@worked-item` (`PC-04`), settings toggles, and backup export/import checks. | Updated changelog and expanded `tests/e2e/case1.spec.ts` to assert Read-Aloud/Text Size toggles, `@worked-item` hint, wrong-accusation star cost (`3 -> 2`), and Backup JSON Export/Reset/Import restore. |
 | **P2-1..10** | Parenthesized `@set` exprs (`(a == 1)`), SemVer `$` anchor, `activeFeedback` stacking on unproved intercept, `MAX_SILENT_STEPS` recovery, `WebSpeechAdapter` `unlock`/`speak` try/catch, manual `"Read line"` gated by auto-TTS, `BASE_URL` asset paths, latest `provedEvent`, active speaker highlight, Drawer tabpanel & `vitest.config.ts` duplicate keys. | Applied all P2 cleanups across `vmCondition.ts`, `stepVm.ts`, `webSpeech.ts`, `useCaseSession.ts`, `App.tsx`, `StagePanel.tsx`, `CaseWrapUp.tsx`, `EvidenceDrawer.tsx`, `ToolsDock.tsx`, `host/types.ts`, and `vitest.config.ts` with regression assertions. |
 
+### Welcome & Casebook Page Review — Subagent `f025b7e2-217f-4661-b306-ba3795de78b1` (`pro` model)
+
+**0 P0, 4 P1, 5 P2** reported and resolved:
+
+| Severity | Finding Summary | Resolution Implemented |
+| :--- | :--- | :--- |
+| **P1-1** | `.welcome-main` CSS used root `rem` font sizes instead of `em`, preventing S/M/L text scaling on `/`. | Converted `.welcome-main` typography, buttons, and status pills in `comic.css` to `em` and added E2E computed `fontSize` verification. |
+| **P1-2** | `handlePopState` lacked navigation sequence guards, stranding users on `"Cannot start this case"` error screens and misreporting fetch errors via `reportStorageError`. | Added monotonic `navSeqRef` & `cachedMetaRef` in `useCaseSession.ts`, structured `canReturnToCasebook` error recovery (`App.tsx`), and clean loader errors on `popstate`. |
+| **P1-3** | `D5`/`D6` in `curriculum.yaml` declared `opensAt: R2` and `rank: R2` under `.R1.a` IDs inside `rank: R1` Casebook 1. | Aligned `D5`/`D6` to `R1`, added `.R1.`–`.R4.` objective rank enforcement in `CurriculumRegistrySchema`, and switched `caseCatalog.ts` to match `manifest.rank`. |
+| **P1-4** | Missing Welcome E2E coverage for `goBack`/`goForward`, hero CTA, S/M/L scaling, Welcome backup export/import, and legacy `PackManifest` unit tests. | Expanded `caseCatalog.test.ts` and `tests/e2e/case1.spec.ts` to cover all Welcome settings, `popstate`, CTA, and backup roundtrips across iPad and phone. |
+| **P2-1..5** | Duplicated `TopBar`/backup file pickers (`--comic-red`/`--comic-green` undefined vars in `DebugOverlay`), empty topic chrome on legacy packs, static CTA/title, filter contrast & `@supports (interpolate-size)` guard, unused `speakText`/duplicated ready state. | Extracted shared `BackupControls.tsx`, parameterized `TopBar.tsx` for both Welcome and Case views, guarded empty topics, branched hero/wrap CTA text + `document.title`, fixed filter contrast + chip wrapping + `@supports`, and trimmed unused `useCaseSession.ts` state. |
+
 ---
 
 ## Verification Snapshot
 
 Executed post-fix via `corepack pnpm run ci && corepack pnpm run bench && corepack pnpm run test:e2e` (exit code `0`):
 
-- **Build & Typecheck:** All 5 TypeScript workspace packages (`@dc/core`, `@dc/compiler`, `@dc/engine`, `@dc/adapters`, `@dc/app`) built and passed `tsc --noEmit`; Vite PWA emitted `dist/sw.js` with 19 precache entries.
-- **Unit & Integration Tests:** `20 / 20` files passed, `58 / 58` tests passed (`vitest run`).
+- **Build & Typecheck:** All 5 TypeScript workspace packages (`@dc/core`, `@dc/compiler`, `@dc/engine`, `@dc/adapters`, `@dc/app`) built and passed `tsc --noEmit`; Vite PWA emitted `dist/sw.js` with 19 precache entries (`515.89 KiB`).
+- **Unit & Integration Tests:** `21 / 21` files passed, `64 / 64` tests passed (`vitest run`).
 - **Lint:** `eslint packages tests` passed with zero errors.
-- **Bundle Budget (`NF-03`):** Initial load `125.24 KB gzip` / `300 KB` budget (`7.77 KB gzip` across lazy component chunks).
-- **Benchmarks:** VM `ADVANCE` transition mean `0.0001 ms` (`8,877,807.43 hz`), Case 1 compile mean `0.4571 ms` (`2,187.80 hz`), 6-entity/12-clue epistemic solve mean `6.1651 ms` (`162.20 hz`).
-- **Playwright E2E:** `8 / 8` specs passed (`11.8s`) across `ipad-landscape` (`1180×820`) and `phone-portrait` (`390×844`).
+- **Bundle Budget (`NF-03`):** Initial load `130.10 KB gzip` / `300 KB` budget (`7.77 KB gzip` across lazy component chunks).
+- **Benchmarks:** VM `ADVANCE` transition mean `0.0002 ms` (`4,431,895.31 hz`), Case 1 compile mean `0.9287 ms` (`1,076.76 hz`), 6-entity/12-clue epistemic solve mean `10.1115 ms` (`98.8974 hz`).
+- **Playwright E2E:** `10 / 10` specs passed (`15.0s`) across `ipad-landscape` (`1180×820`) and `phone-portrait` (`390×844`).
