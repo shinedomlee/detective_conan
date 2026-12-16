@@ -21,7 +21,8 @@
 3. **Injectable Browser I/O Adapters (`@dc/adapters`)**
    - `packages/adapters/src/storage/`: `StoragePort`, `AsyncWriteQueue`, `IdbStorageAdapter` (`idb` multi-store atomic `readwrite` transactions across `profiles`, `snapshots`, `events`, `cards`, `carryQueue`, `meta`, full schema-validated `exportAll`/`importAll`, `requestPersistentStorage`), and `MemoryStorageAdapter` test double.
    - `packages/adapters/src/speech/`: `SpeechPort`, `WebSpeechAdapter` (iOS Safari gesture unlock + `cancel()` + 30 ms delay + voice ranking + rapid-burst race protection), and `MockSpeechAdapter`.
-   - `packages/adapters/src/loader/packLoader.ts`: pre-parse raw-byte SHA-256 verification (`NF-09`), engine/component refusal prior to Step 0 (`EN-01`), and `RuntimeRegistries` validation.
+   - `packages/adapters/src/loader/packLoader.ts`: pre-parse raw-byte SHA-256 verification (`NF-09`) with pure-TS FIPS 180-4 `sha256HexFallback` (supporting subarray offsets and non-HTTPS LAN origins where `crypto.subtle` is absent/rejected), engine/component refusal prior to Step 0 (`EN-01`), and `RuntimeRegistries` validation.
+   - Root `package.json` & `packages/app/package.json`: added `preview:lan` (`vite preview --host 0.0.0.0 --port 4173 --strictPort`) for same-Wi-Fi iPad playtesting.
 
 4. **Content Prep & Bundle Checks (`scripts/`)**
    - `scripts/prepare-content.mjs`: compiles Casebook 1 packs via `casec` and exports validated runtime `registries.json` into `dist/` and `packages/app/public/` (gitignored).
@@ -73,15 +74,26 @@ Reviewed independently by subagent `bfe1365c-f109-429e-a197-20d60d079ae5` (`pro`
 | **P1-4** | Missing Welcome E2E coverage for `goBack`/`goForward`, hero CTA, S/M/L scaling, Welcome backup export/import, and legacy `PackManifest` unit tests. | Expanded `caseCatalog.test.ts` and `tests/e2e/case1.spec.ts` to cover all Welcome settings, `popstate`, CTA, and backup roundtrips across iPad and phone. |
 | **P2-1..5** | Duplicated `TopBar`/backup file pickers (`--comic-red`/`--comic-green` undefined vars in `DebugOverlay`), empty topic chrome on legacy packs, static CTA/title, filter contrast & `@supports (interpolate-size)` guard, unused `speakText`/duplicated ready state. | Extracted shared `BackupControls.tsx`, parameterized `TopBar.tsx` for both Welcome and Case views, guarded empty topics, branched hero/wrap CTA text + `document.title`, fixed filter contrast + chip wrapping + `@supports`, and trimmed unused `useCaseSession.ts` state. |
 
+### Non-HTTPS LAN Preview & SHA-256 Fallback Review — Subagent `48103ecf-528e-43ca-9051-9cf71d15b228` (`pro` model)
+
+**0 P0, 0 P1, 4 P2** reported (**all codebase/test items resolved**; non-HTTPS `sw.js` secure-context scope documented in playtest handoff):
+
+| Severity | Finding Summary | Resolution Implemented |
+| :--- | :--- | :--- |
+| **P2-1** | `sha256Hex` checked `if (subtle)` without verifying `typeof subtle.digest === "function"` or catching restricted-WebView rejections. | Added `typeof subtle?.digest === "function"` guard and `try/catch` fallthrough to `sha256HexFallback`. |
+| **P2-2** | Plain HTTP LAN origins skip `[SecureContext]` Service Worker (`sw.js`) registration. | Noted in M1 Exit Gate checklist: LAN validates online iPad play, while offline/PWA launch test requires HTTPS. |
+| **P2-3** | Subarray offset check only called `sha256HexFallback`; `crypto: undefined` and `subtle.digest` rejection untested. | Added `sha256Hex(slice)`, `globalThis.crypto = undefined`, and rejecting `subtle.digest` unit assertions in `packLoader.test.ts`. |
+| **P2-4** | Changelog & verification snapshot needed update for `sha256HexFallback`, `preview:lan`, and updated bundle size. | Updated `ChangeLog for m1-vertical-slice.md` with post-fix verification results. |
+
 ---
 
 ## Verification Snapshot
 
 Executed post-fix via `corepack pnpm run ci && corepack pnpm run bench && corepack pnpm run test:e2e` (exit code `0`):
 
-- **Build & Typecheck:** All 5 TypeScript workspace packages (`@dc/core`, `@dc/compiler`, `@dc/engine`, `@dc/adapters`, `@dc/app`) built and passed `tsc --noEmit`; Vite PWA emitted `dist/sw.js` with 19 precache entries (`515.89 KiB`).
-- **Unit & Integration Tests:** `21 / 21` files passed, `64 / 64` tests passed (`vitest run`).
+- **Build & Typecheck:** All 5 TypeScript workspace packages (`@dc/core`, `@dc/compiler`, `@dc/engine`, `@dc/adapters`, `@dc/app`) built and passed `tsc --noEmit`; Vite PWA emitted `dist/sw.js` with 19 precache entries (`517.63 KiB`).
+- **Unit & Integration Tests:** `21 / 21` files passed, `66 / 66` tests passed (`vitest run`).
 - **Lint:** `eslint packages tests` passed with zero errors.
-- **Bundle Budget (`NF-03`):** Initial load `130.10 KB gzip` / `300 KB` budget (`7.77 KB gzip` across lazy component chunks).
-- **Benchmarks:** VM `ADVANCE` transition mean `0.0002 ms` (`4,431,895.31 hz`), Case 1 compile mean `0.9287 ms` (`1,076.76 hz`), 6-entity/12-clue epistemic solve mean `10.1115 ms` (`98.8974 hz`).
-- **Playwright E2E:** `10 / 10` specs passed (`15.0s`) across `ipad-landscape` (`1180×820`) and `phone-portrait` (`390×844`).
+- **Bundle Budget (`NF-03`):** Initial load `131.40 KB gzip` / `300 KB` budget (`7.78 KB gzip` across lazy component chunks).
+- **Benchmarks:** VM `ADVANCE` transition mean `0.0002 ms` (`4,513,982.82 hz`), Case 1 compile mean `1.3569 ms` (`736.98 hz`), 6-entity/12-clue epistemic solve mean `12.3998 ms` (`80.6466 hz`).
+- **Playwright E2E:** `10 / 10` specs passed (`15.2s`) across `ipad-landscape` (`1180×820`) and `phone-portrait` (`390×844`).

@@ -5,6 +5,8 @@ import {
   loadPackManifest,
   loadVerifiedCaseProgram,
   PackLoadError,
+  sha256Hex,
+  sha256HexFallback,
   type PackFetchPort,
 } from "./packLoader.js";
 
@@ -79,6 +81,101 @@ describe("PackLoader & SHA-256 verification (EN-01, NF-09)", () => {
         fetcher: goodFetcher,
       })
     ).rejects.toMatchObject({ code: "UNSUPPORTED_COMPONENT" });
+  });
+
+  it("matches NIST FIPS 180-4 vectors & Web Crypto across block boundaries and subarray offsets", async () => {
+    const enc = new TextEncoder();
+    expect(sha256HexFallback(new Uint8Array(0))).toBe(
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    expect(sha256HexFallback(enc.encode("abc"))).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    expect(sha256HexFallback(enc.encode("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))).toBe(
+      "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    );
+
+    for (const len of [55, 56, 63, 64, 1000]) {
+      const sample = new Uint8Array(len);
+      for (let i = 0; i < len; i += 1) sample[i] = (i * 31 + 7) & 0xff;
+      expect(sha256HexFallback(sample)).toBe(await sha256Hex(sample));
+    }
+
+    // Sliced subarray with non-zero byteOffset must hash only the slice, not backing buffer[0..]
+    const backing = enc.encode("PREFIX_abc_SUFFIX");
+    const slice = backing.subarray(7, 10);
+    const expectedAbc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    expect(sha256HexFallback(slice)).toBe(expectedAbc);
+    expect(await sha256Hex(slice)).toBe(expectedAbc);
+
+    const manifest = await loadPackManifest(
+      "/packs/cb1-airport/pack.json",
+      createMapFetcher({ "/packs/cb1-airport/pack.json": packBytes })
+    );
+    expect(sha256HexFallback(case1Bytes)).toBe(manifest.cases[0]?.sha256);
+  });
+
+  it("verifies and rejects packs using pure-TS SHA-256 fallback when crypto.subtle is unavailable", async () => {
+    const manifest = await loadPackManifest(
+      "/packs/cb1-airport/pack.json",
+      createMapFetcher({ "/packs/cb1-airport/pack.json": packBytes })
+    );
+    const entry = manifest.cases[0]!;
+
+    const origDesc = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    Object.defineProperty(globalThis, "crypto", {
+      value: { subtle: undefined },
+      configurable: true,
+    });
+
+    try {
+      const goodFetcher = createMapFetcher({
+        "/packs/cb1-airport/cb1-01-lost-boarding-pass.case.json": case1Bytes,
+      });
+      const program = await loadVerifiedCaseProgram({
+        baseUrl: "/packs/cb1-airport",
+        entry,
+        availableComponents: new Set(["classify@1", "eliminate@1", "accuse@1"]),
+        fetcher: goodFetcher,
+      });
+      expect(program.header.id).toBe("CB1-01");
+
+      const tamperedBytes = new Uint8Array(case1Bytes);
+      tamperedBytes[0] = 32;
+      const badFetcher = createMapFetcher({
+        "/packs/cb1-airport/cb1-01-lost-boarding-pass.case.json": tamperedBytes,
+      });
+      await expect(
+        loadVerifiedCaseProgram({
+          baseUrl: "/packs/cb1-airport",
+          entry,
+          availableComponents: new Set(["classify@1", "eliminate@1", "accuse@1"]),
+          fetcher: badFetcher,
+        })
+      ).rejects.toMatchObject({ code: "INTEGRITY_MISMATCH" });
+
+      // Also verify when globalThis.crypto is undefined or subtle.digest rejects
+      const sampleAbc = new TextEncoder().encode("abc");
+      const expectedAbc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+      Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true });
+      expect(await sha256Hex(sampleAbc)).toBe(expectedAbc);
+
+      Object.defineProperty(globalThis, "crypto", {
+        value: {
+          subtle: {
+            digest: () => Promise.reject(new Error("SecurityError: Restricted context")),
+          },
+        },
+        configurable: true,
+      });
+      expect(await sha256Hex(sampleAbc)).toBe(expectedAbc);
+    } finally {
+      if (origDesc) {
+        Object.defineProperty(globalThis, "crypto", origDesc);
+      } else {
+        delete (globalThis as { crypto?: unknown }).crypto;
+      }
+    }
   });
 });
 
