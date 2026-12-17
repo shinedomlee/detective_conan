@@ -177,6 +177,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
           {config.allowCantTell && (
             <button
               type="button"
+              data-testid="accuse-answer-cant_tell"
               aria-pressed={selectedAnswer === "cant_tell"}
               className="comic-btn"
               style={{

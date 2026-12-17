@@ -5,6 +5,7 @@ import {
   PlayEventSchema,
   ProfileSchema,
   StorageExportBundleSchema,
+  StorageMetaRecordSchema,
   VMSnapshotSchema,
   noopLogger,
   type CarryItemRecord,
@@ -194,6 +195,20 @@ export class IdbStorageAdapter implements StoragePort {
   async listCarryItems(profileId: string): Promise<CarryItemRecord[]> {
     const db = await this.getDb();
     return db.getAllFromIndex("carryQueue", "byProfile", profileId);
+  }
+
+  async getMeta(key: string): Promise<StorageMetaRecord | null> {
+    const db = await this.getDb();
+    const raw = await db.get("meta", key);
+    return raw ? StorageMetaRecordSchema.parse(raw) : null;
+  }
+
+  async setMeta(record: StorageMetaRecord): Promise<void> {
+    const validated = StorageMetaRecordSchema.parse(record);
+    await this.writeQueue.enqueue(async () => {
+      const db = await this.getDb();
+      await db.put("meta", validated);
+    });
   }
 
   async exportAll(nowIso = new Date().toISOString()): Promise<StorageExportBundle> {

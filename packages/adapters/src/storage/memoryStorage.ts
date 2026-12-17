@@ -4,6 +4,7 @@ import {
   PlayEventSchema,
   ProfileSchema,
   StorageExportBundleSchema,
+  StorageMetaRecordSchema,
   VMSnapshotSchema,
   type CarryItemRecord,
   type EarnedCardRecord,
@@ -134,6 +135,19 @@ export class MemoryStorageAdapter implements StoragePort {
 
   async listCarryItems(profileId: string): Promise<CarryItemRecord[]> {
     return [...this.carryQueue.values()].filter((q) => q.profileId === profileId).map(clone);
+  }
+
+  async getMeta(key: string): Promise<StorageMetaRecord | null> {
+    const m = this.meta.get(key);
+    return m ? clone(m) : null;
+  }
+
+  async setMeta(record: StorageMetaRecord): Promise<void> {
+    const validated = StorageMetaRecordSchema.parse(record);
+    await this.writeQueue.enqueue(async () => {
+      await this.maybeDelay();
+      this.meta.set(validated.key, clone(validated));
+    });
   }
 
   async exportAll(nowIso = new Date().toISOString()): Promise<StorageExportBundle> {

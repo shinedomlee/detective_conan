@@ -98,6 +98,75 @@ function ActorSvgBust({ actor, isActive }: { actor: PositionedActor; isActive: b
     );
   }
 
+  if (actor.id === "nina") {
+    return (
+      <g transform={`translate(${x - 58}, 92)`}>
+        <path d="M 20 176 C 20 128 96 128 96 176 Z" fill="#0D9488" stroke="#0F172A" strokeWidth="2.5" />
+        <rect x="44" y="138" width="28" height="10" rx="3" fill="#FEF3C7" stroke="#0F172A" strokeWidth="2" />
+        <circle cx="58" cy="86" r="30" fill="#FDE68A" stroke="#0F172A" strokeWidth="2.5" />
+        <path d="M 26 84 C 24 44 92 44 90 84 Q 58 64 26 84 Z" fill="#451A03" stroke="#0F172A" strokeWidth="2.2" />
+        <circle cx="90" cy="68" r="10" fill="#451A03" stroke="#0F172A" strokeWidth="2" />
+        <circle cx="48" cy="88" r="3" fill="#0F172A" />
+        <circle cx="68" cy="88" r="3" fill="#0F172A" />
+        <path
+          d={actor.pose === "surprised" ? "M 53 102 Q 58 109 63 102" : "M 48 100 Q 58 108 68 100"}
+          fill="none"
+          stroke="#0F172A"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+        <rect x="6" y="148" width="104" height="24" rx="6" fill="#FFFFFF" stroke={plateStroke} strokeWidth={plateWidth} />
+        <text x="58" y="164" textAnchor="middle" fill="#0F766E" fontSize="12" fontWeight="800">
+          {label}
+        </text>
+      </g>
+    );
+  }
+
+  if (actor.id === "tomas") {
+    return (
+      <g transform={`translate(${x - 59}, 90)`}>
+        <path d="M 16 180 C 16 128 102 128 102 180 Z" fill="#EA580C" stroke="#0F172A" strokeWidth="2.5" />
+        <line x1="36" y1="142" x2="36" y2="178" stroke="#FEF08A" strokeWidth="5" />
+        <line x1="82" y1="142" x2="82" y2="178" stroke="#FEF08A" strokeWidth="5" />
+        <circle cx="59" cy="88" r="31" fill="#FED7AA" stroke="#0F172A" strokeWidth="2.5" />
+        <path d="M 24 76 C 28 46 90 46 94 76 Z" fill="#FACC15" stroke="#0F172A" strokeWidth="2.5" />
+        <line x1="22" y1="76" x2="96" y2="76" stroke="#0F172A" strokeWidth="2.5" />
+        <circle cx="48" cy="90" r="3" fill="#0F172A" />
+        <circle cx="70" cy="90" r="3" fill="#0F172A" />
+        <path d="M 48 104 Q 59 108 70 103" fill="none" stroke="#0F172A" strokeWidth="2.3" strokeLinecap="round" />
+        <rect x="6" y="152" width="106" height="24" rx="6" fill="#FFFFFF" stroke={plateStroke} strokeWidth={plateWidth} />
+        <text x="59" y="168" textAnchor="middle" fill="#C2410C" fontSize="12" fontWeight="800">
+          {label}
+        </text>
+      </g>
+    );
+  }
+
+  if (actor.id === "leo") {
+    return (
+      <g transform={`translate(${x - 58}, 94)`}>
+        <path d="M 20 176 C 20 128 96 128 96 176 Z" fill="#4338CA" stroke="#0F172A" strokeWidth="2.5" />
+        <path d="M 52 132 L 58 148 L 64 132 Z" fill="#E11D48" stroke="#0F172A" strokeWidth="1.8" />
+        <circle cx="58" cy="86" r="29" fill="#FDE68A" stroke="#0F172A" strokeWidth="2.5" />
+        <path d="M 29 78 C 33 46 83 46 87 78 Q 58 62 29 78 Z" fill="#334155" stroke="#0F172A" strokeWidth="2.2" />
+        <circle cx="48" cy="88" r="3" fill="#0F172A" />
+        <circle cx="68" cy="88" r="3" fill="#0F172A" />
+        <path
+          d={actor.pose === "confused" ? "M 48 102 Q 58 97 68 102" : "M 48 100 Q 58 109 68 100"}
+          fill="none"
+          stroke="#0F172A"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+        <rect x="8" y="146" width="100" height="24" rx="6" fill="#FFFFFF" stroke={plateStroke} strokeWidth={plateWidth} />
+        <text x="58" y="162" textAnchor="middle" fill="#3730A3" fontSize="12" fontWeight="800">
+          {label}
+        </text>
+      </g>
+    );
+  }
+
   const coatColor =
     actor.id === "ali" ? "#059669" : actor.id === "mei" ? "#1D4ED8" : actor.id === "raj" ? "#0284C7" : "#475569";
   const capColor = actor.id === "ali" ? "#BE123C" : actor.id === "raj" ? "#1E40AF" : null;
@@ -140,20 +209,32 @@ export interface StagePanelProps {
 export const StagePanel: React.FC<StagePanelProps> = ({ sceneId, actors, activeSpeakerId }) => {
   const positioned = layoutStageActors(actors);
   const isGate7 = sceneId === "gate7-morning";
+  const isBaggage = sceneId === "baggage-claim";
+  const isLounge = sceneId === "crew-lounge";
+  const isCockpit = sceneId === "cockpit";
+  const skyBg = isGate7
+    ? "#DBEAFE"
+    : isBaggage
+      ? "#FEF3C7"
+      : isLounge
+        ? "#ECFDF5"
+        : isCockpit
+          ? "#E0E7FF"
+          : "#E2E8F0";
 
   return (
-    <div className="comic-panel" style={{ overflow: "hidden", background: "#DBEAFE" }} data-testid="stage-panel">
+    <div className="comic-panel" style={{ overflow: "hidden", background: skyBg }} data-testid="stage-panel">
       <svg
         viewBox="0 0 960 270"
         style={{ width: "100%", height: "auto", display: "block" }}
         role="img"
         aria-label={
           isGate7
-            ? "Gate 7 airport terminal with characters on stage and lost boarding pass under seat 12"
+            ? "Gate 7 airport terminal stage with characters"
             : `Scene stage: ${sceneId ?? "story stage"}`
         }
       >
-        <rect width="960" height="270" fill={isGate7 ? "#DBEAFE" : "#E2E8F0"} />
+        <rect width="960" height="270" fill={skyBg} />
         <rect y="185" width="960" height="85" fill="#E2E8F0" />
         <line x1="0" y1="185" x2="960" y2="185" stroke="#0F172A" strokeWidth="3" />
 
@@ -213,6 +294,42 @@ export const StagePanel: React.FC<StagePanelProps> = ({ sceneId, actors, activeS
             >
               PASS
             </text>
+          </>
+        ) : isBaggage ? (
+          <>
+            <g stroke="#0F172A" strokeWidth="2.5">
+              <rect x="80" y="128" width="800" height="42" rx="20" fill="#475569" />
+              <rect x="330" y="20" width="300" height="46" rx="6" fill="#0F172A" />
+              <text x="480" y="49" textAnchor="middle" fill="#FBBF24" fontSize="16" fontWeight="800">
+                BAGGAGE CAROUSEL 3
+              </text>
+              <rect x="190" y="96" width="76" height="46" rx="6" fill="#1D4ED8" />
+              <rect x="260" y="114" width="16" height="12" rx="2" fill="#F43F5E" />
+              <rect x="640" y="98" width="72" height="44" rx="6" fill="#059669" />
+            </g>
+          </>
+        ) : isLounge ? (
+          <>
+            <g stroke="#0F172A" strokeWidth="2.5">
+              <rect x="60" y="24" width="840" height="130" rx="8" fill="#D1FAE5" />
+              <rect x="330" y="18" width="300" height="42" rx="6" fill="#065F46" />
+              <text x="480" y="45" textAnchor="middle" fill="#FEF3C7" fontSize="15" fontWeight="800">
+                CREW &amp; BADGE LOUNGE
+              </text>
+              <rect x="140" y="132" width="180" height="52" rx="8" fill="#A7F3D0" />
+              <rect x="640" y="132" width="180" height="52" rx="8" fill="#A7F3D0" />
+            </g>
+          </>
+        ) : isCockpit ? (
+          <>
+            <g stroke="#0F172A" strokeWidth="2.5">
+              <path d="M 80 185 L 180 28 L 780 28 L 880 185 Z" fill="#BFDBFE" />
+              <line x1="480" y1="28" x2="480" y2="185" stroke="#0F172A" strokeWidth="4" />
+              <rect x="240" y="138" width="480" height="48" rx="6" fill="#1E293B" />
+              <circle cx="310" cy="162" r="10" fill="#22C55E" />
+              <circle cx="350" cy="162" r="10" fill="#F59E0B" />
+              <rect x="420" y="150" width="120" height="24" rx="4" fill="#38BDF8" />
+            </g>
           </>
         ) : (
           /* Labelled vector placeholder for scenes without bespoke art yet (EN-12) */

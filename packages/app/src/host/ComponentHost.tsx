@@ -88,6 +88,48 @@ export const ComponentHost: React.FC<ComponentHostWrapperProps> = ({
     announce,
   };
 
+function getComponentCopy(
+  componentId: string,
+  config: Record<string, unknown>
+): { fallbackTitle: string; instruction: string } {
+  switch (componentId) {
+    case "classify@1":
+      return config["variant"] === "stamps"
+        ? { fallbackTitle: "Stamp each item", instruction: "Pick the best label for each item below." }
+        : { fallbackTitle: "Sort the cards", instruction: "Tap a card, then tap a bin — or drag it straight in." };
+    case "venn@1":
+      return {
+        fallbackTitle: "Sort into the circles",
+        instruction: "Drag a card onto a region — or tap a card, then tap its region.",
+      };
+    case "segment@1":
+      return {
+        fallbackTitle: "Split the sentence",
+        instruction: "Tap | to mark where the first part ends and the next begins.",
+      };
+    case "timeline@1":
+      return {
+        fallbackTitle: "Order the timeline",
+        instruction: "Drag each event into time order — or tap a card, then tap a slot.",
+      };
+    case "grid@1":
+      return {
+        fallbackTitle: "Fill in the deduction grid",
+        instruction: "Tap each cell to cycle ✓ match, ✗ ruled out, or empty.",
+      };
+    case "suppose@1":
+      return {
+        fallbackTitle: "Test each witness story",
+        instruction: "Use 'Suppose True' to spot clashes, then pick the consistent story.",
+      };
+    default:
+      return {
+        fallbackTitle: "Filter the suspects",
+        instruction: "Tap each suspect card ruled out by your Clue Board.",
+      };
+  }
+}
+
   const config: Record<string, unknown> =
     instruction.op === "accuse"
       ? {
@@ -97,6 +139,8 @@ export const ComponentHost: React.FC<ComponentHostWrapperProps> = ({
           allowCantTell: instruction.allowCantTell ?? false,
         }
       : instruction.config;
+
+  const headerCopy = getComponentCopy(componentId, config);
 
   return (
     <section
@@ -121,18 +165,10 @@ export const ComponentHost: React.FC<ComponentHostWrapperProps> = ({
             <h2 style={{ fontSize: "1.1rem", fontWeight: 800 }}>
               {typeof instruction.config["promptKey"] === "string"
                 ? resolveText(instruction.config["promptKey"])
-                : componentId === "classify@1"
-                  ? instruction.config["variant"] === "stamps"
-                    ? "Stamp each item"
-                    : "Sort the cards"
-                  : "Filter the suspects"}
+                : headerCopy.fallbackTitle}
             </h2>
             <p style={{ margin: "0.15rem 0 0", fontSize: "0.85rem", color: "var(--comic-muted)", fontWeight: 600 }}>
-              {componentId === "classify@1"
-                ? instruction.config["variant"] === "stamps"
-                  ? "Pick the best label for each item below."
-                  : "Tap a card, then tap a bin — or drag it straight in."
-                : "Tap each suspect card ruled out by your Clue Board."}
+              {headerCopy.instruction}
             </p>
           </div>
 
@@ -216,6 +252,7 @@ export const ComponentHost: React.FC<ComponentHostWrapperProps> = ({
           key={`${instruction.id}:${resetNonce}`}
           config={config as never}
           mode={instruction.op === "interact" ? instruction.mode : "play"}
+          hidePrompt={instruction.op === "interact" && instruction.mode === "play"}
           {...(instruction.op === "interact" && instruction.demoItemIndex !== undefined
             ? { demoItemIndex: instruction.demoItemIndex }
             : {})}

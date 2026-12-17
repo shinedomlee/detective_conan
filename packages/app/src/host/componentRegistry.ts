@@ -21,6 +21,31 @@ export const COMPONENT_LOADERS: Record<string, AnyComponentLoader> = {
       default: m.AccuseComponent as React.ComponentType<ComponentHostProps<never>>,
     }))
   ),
+  "venn@1": React.lazy(() =>
+    import("../components/venn/VennComponent.js").then((m) => ({
+      default: m.VennComponent as React.ComponentType<ComponentHostProps<never>>,
+    }))
+  ),
+  "segment@1": React.lazy(() =>
+    import("../components/segment/SegmentComponent.js").then((m) => ({
+      default: m.SegmentComponent as React.ComponentType<ComponentHostProps<never>>,
+    }))
+  ),
+  "timeline@1": React.lazy(() =>
+    import("../components/timeline/TimelineComponent.js").then((m) => ({
+      default: m.TimelineComponent as React.ComponentType<ComponentHostProps<never>>,
+    }))
+  ),
+  "grid@1": React.lazy(() =>
+    import("../components/grid/GridComponent.js").then((m) => ({
+      default: m.GridComponent as React.ComponentType<ComponentHostProps<never>>,
+    }))
+  ),
+  "suppose@1": React.lazy(() =>
+    import("../components/suppose/SupposeComponent.js").then((m) => ({
+      default: m.SupposeComponent as React.ComponentType<ComponentHostProps<never>>,
+    }))
+  ),
 };
 
 export const AVAILABLE_COMPONENTS: ReadonlySet<string> = new Set(Object.keys(COMPONENT_LOADERS));

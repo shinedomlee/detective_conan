@@ -4,6 +4,7 @@ import type {
   PlayEvent,
   Profile,
   StorageExportBundle,
+  StorageMetaRecord,
   VMSnapshot,
 } from "@dc/core";
 
@@ -28,6 +29,8 @@ export interface StoragePort {
   listEvents(profileId: string, caseId?: string): Promise<PlayEvent[]>;
   listCards(profileId: string): Promise<EarnedCardRecord[]>;
   listCarryItems(profileId: string): Promise<CarryItemRecord[]>;
+  getMeta(key: string): Promise<StorageMetaRecord | null>;
+  setMeta(record: StorageMetaRecord): Promise<void>;
   exportAll(nowIso?: string): Promise<StorageExportBundle>;
   importAll(bundle: unknown): Promise<void>;
 }

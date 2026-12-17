@@ -1,7 +1,7 @@
 # ChangeLog for m2-casebook-1
 
 **Branch:** `m2-casebook-1` (branched from `m1-vertical-slice` @ `aec33dc`; `main` merge remains held pending Chris's M1 real-iPad playtest)  
-**Milestone:** Phase M2 — Casebook 1: Casebook of First Principles (Track M2.1: Compiler Completion, M2 Schemas/Evaluators, and Pure Mastery Engine)
+**Milestone:** Phase M2 — Casebook 1: Casebook of First Principles (Track M2.1 & Track M2.2 Complete)
 
 ---
 
@@ -57,3 +57,58 @@ Reviewed independently by subagent `fe1de713-5b9a-4657-83bd-42da1d37de33` (`pro`
   - `compile Case 1 end-to-end`: `1.2457 ms` mean (`802.75 hz`).
   - `epistemic solve on 6-entity / 12-clue synthetic case`: `12.8945 ms` mean (`77.5523 hz`).
 - `corepack pnpm run test:e2e`: **10/10 Playwright tests passed** (`15.5s`).
+
+---
+
+## Summary of Changes (Track M2.2)
+
+1. **Curriculum Guide, Registries, Cast & Side-Case Templates (`content/`, `@dc/compiler`)**
+   - `content/guides/Pillar2_Deduction.md`, `content/registries/curriculum.yaml`, & `packages/compiler/src/curriculum-sync.test.ts`: Authored Pillar 2 Deduction guide (`D1–D6`), added `D2–D6` traps and `D2-P1`..`D6-P1` patterns to `curriculum.yaml`, and extended sync tests across `F1–F4` and `D1–D6`.
+   - `content/registries/cast.yaml`: Added `nina`, `tomas`, and `leo` characters with kid-friendly voices and palettes.
+   - `content/casebooks/cb1-airport/cb1-02-wrong-suitcase.case.md` through `cb1-08-missing-model-a380.case.md` & `casebook.yaml`: Authored Cases 2–8 covering `venn@1`, `segment@1`, `timeline@1`, `grid@1`, `suppose@1`, and `accuse@1` (including `cantTellExpected: true` trap-checking and fair-play proof sets) and promoted all 8 cases into `casebook.yaml`.
+   - `content/templates/side-f1-observation.template.yaml`, `side-d1-elimination.template.yaml`, & `templateExpander.test.ts`: Added 2 parameterized YAML side-case templates with compilation coverage.
+
+2. **Adapters, Security & Schemas (`@dc/core`, `@dc/adapters`)**
+   - `packages/core/src/schemas/caseProgram.ts`: Allowed `0` (`Off`) alongside `5–120` in `PlayerSettingsSchema.sessionReminderMinutes`, and added optional `text` on `CarryItemRecordSchema`.
+   - `packages/adapters/src/security/sha256.ts`, `parentPin.ts`, & `parentPin.test.ts`: Extracted shared `sha256Hex`/`sha256HexFallback` helpers and implemented salted SHA-256 4-digit Parent PIN verification; added `getMeta`/`setMeta` on `StoragePort`, `IdbStorageAdapter`, and `MemoryStorageAdapter` (`idbStorage.test.ts`).
+
+3. **Step VM & Bot Coverage (`@dc/engine`)**
+   - `packages/engine/src/vm/stepVm.ts` & `stepVm.test.ts`: Fixed `timeline@1` `@worked-item` hint placement to swap/evict colliding unlocked occupants instead of double-booking slots, and gated `cantTellExpected: true` in `accuse` so premature suspect guesses trigger `@on wrong` rather than `right_unproved` Watson interception.
+   - `packages/engine/src/bot/botRunner.ts` & `botRunner.test.ts`: Extended the headless bot runner across all 8 Casebook 1 cases, covering M2 trap triggers, hints, and wrong-accusation recovery.
+
+4. **Lazy M2 Components, SVG Cast/Backdrops, Multi-Profile Shell & Parent Dashboard (`@dc/app`)**
+   - `packages/app/src/components/` & `host/componentRegistry.ts`: Added 5 lazy-loaded M2 interaction components (`venn@1`, `segment@1`, `timeline@1`, `grid@1`, `suppose@1`) with sandbox entries (`?sandbox=...`), `accuse-answer-cant_tell` test ID, and deduplicated host prompts/instructions (`hidePrompt`).
+   - `packages/app/src/stage/StagePanel.tsx` & `DialogueBubble.tsx`: Added SVG cast busts and palettes (`nina`, `tomas`, `leo`), SVG scenes (`baggage-claim`, `crew-lounge`, `cockpit`), and multi-case/multi-profile copy.
+   - `packages/app/src/parent/ParentPinDialog.tsx`, `ParentDashboard.tsx`, `shell/useCaseSession.ts`, `welcome/WelcomePage.tsx`, `stage/CaseWrapUp.tsx`, & `App.tsx`: Added multi-profile switching, salted Parent PIN `<dialog>` modal, `EN-14` session break reminder, carry-item readable text persistence, and lazy-loaded `ParentDashboard` (Overview / Curriculum / Profiles / Settings / History tabs) while keeping initial gzipped bundle well under budget.
+   - `tests/e2e/`: Updated `case1.spec.ts` (`8 / 8 cases ready`) and `components.spec.ts` (all 8 component sandboxes), and added `parent-dashboard.spec.ts` covering PIN flow, tabs, profile switching, and break reminder (`15` & `0`/`Off`) persistence.
+
+---
+
+## Independent Third-Party Code Review Log (Track M2.2 — User Rule 8)
+
+Reviewed independently by subagent `dfcaed29-5c9b-46df-9c82-460a91522067` (`research` subagent) against `tech_plan.md` and Casebook 1 specifications (**1 P0, 5 P1, 8 P2** reported):
+
+| Severity | Finding Summary | Resolution Implemented |
+| :--- | :--- | :--- |
+| **P0-1** | `timeline@1` `@worked-item` locked onto a slot without vacating an existing unlocked occupant, creating a slot-collision soft-lock. | Updated `stepVm.ts` to swap/evict colliding unlocked occupants before locking; updated `TimelineComponent.tsx` to render all `occupantIndices` cleanly and click entire `.drop-zone` slots + `unplaced` tray; added `stepVm.test.ts` regression test. |
+| **P1-2** | Selecting `0` (`Off`) for session break reminder failed `PlayerSettingsSchema` validation (`min(5)`). | Updated `PlayerSettingsSchema.sessionReminderMinutes` in `caseProgram.ts` to accept `z.union([z.literal(0), z.number().int().min(5).max(120)]).optional()` and verified `0` persistence in `parent-dashboard.spec.ts`. |
+| **P1-3** | `cantTellExpected: true` cases triggered `right_unproved` Watson interception instead of `@on wrong` when guessing a suspect prematurely. | Updated `stepVm.ts` to skip Watson interception when `cantTellExpected` is `true` so premature suspect guesses execute `@on wrong`; added regression test in `stepVm.test.ts`. |
+| **P1-4** | `ComponentHost` duplicated interaction headings during live play and showed generic instructions for M2 components. | Added `hidePrompt` prop and component-specific `getComponentCopy()` instructions in `ComponentHost.tsx` while keeping inner headings in sandbox mode. |
+| **P1-5** | `ParentDashboard` rendered raw carry item `textKey` IDs (`carry.*`) rather than human-readable text. | Added optional `text` to `CarryItemRecordSchema`, persisted localized text in `useCaseSession.ts`, and rendered `q.text ?? q.textKey` in `ParentDashboard.tsx`. |
+| **P1-6** | `cb1-05` & `cb1-07` leaked proving clues via `shown` / mismatched `reveals`; `cb1-03` `@on wrong` drifted from `{K2, K3}`; `cb1-02` `venn@1` lacked trap tags and cases missed `@on wrong` fallbacks. | Tightened `shown`/`reveals` in `cb1-05` & `cb1-07`, aligned `cb1-03` `@on wrong` with `{K2, K3}` (`CC-12` trimmed), completed `cb1-02` trap tags, and added `@on wrong` fallbacks to `cb1-02`, `cb1-03`, `cb1-04`, `cb1-05`, and `cb1-07`. |
+| **P2 (Selected)** | Async `switchProfile` race, stale profile array state on audio/text updates, `importBackup` `resetNonce`, dialog re-open focus, accessible `min` text size (`max(16px, 1em)`), ARIA tab panel `id`/`aria-controls`, empty History state, `botRunner` trap/hint coverage, cast palettes, and multi-profile banner copy. | Fixed across `useCaseSession.ts`, `ParentDashboard.tsx`, `WelcomePage.tsx`, `ParentPinDialog.tsx`, `TimelineComponent.tsx`, `VennComponent.tsx`, `SegmentComponent.tsx`, `GridComponent.tsx`, `DialogueBubble.tsx`, `EliminateComponent.tsx`, `IpadInstallBanner.tsx`, `StagePanel.tsx`, `botRunner.ts`, and `botRunner.test.ts`. |
+
+---
+
+## Verification (Track M2.2 Post-Fix)
+
+- `corepack pnpm run ci`:
+  - `build` & `typecheck`: **0 errors** across `@dc/core`, `@dc/compiler`, `@dc/engine`, `@dc/adapters`, and `@dc/app` (8 Casebook 1 cases compiled & packed into `dist/packs/cb1-airport/pack.json`).
+  - `vitest run`: **28/28 test files, 87/87 tests passed**.
+  - `eslint packages tests`: **0 errors**.
+  - `check:bundle`: Initial load **`140.61 KB` gzip / `300 KB` budget** (`24.41 KB` gzip lazy chunks, including `ParentDashboard` at `5.12 KB` gzip).
+- `corepack pnpm run bench`:
+  - `single VM ADVANCE transition (< 1 ms)`: `0.0002 ms` mean (`4,491,573.10 hz`).
+  - `compile Case 1 end-to-end`: `1.2257 ms` mean (`815.84 hz`).
+  - `epistemic solve on 6-entity / 12-clue synthetic case`: `9.9599 ms` mean (`100.40 hz`).
+- `corepack pnpm run test:e2e`: **22/22 Playwright tests passed** (`15.4s`).

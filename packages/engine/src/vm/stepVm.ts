@@ -608,6 +608,16 @@ function applyWorkedItemHint(
       const ev = cfg.events[idx];
       if (!ev || ev.locked || workedSet.has(idx)) continue;
       if (nextPlacements[ev.id] !== ev.position) {
+        const prevSlot = nextPlacements[ev.id];
+        for (const other of cfg.events) {
+          if (other.id !== ev.id && nextPlacements[other.id] === ev.position) {
+            if (prevSlot !== undefined && prevSlot !== ev.position) {
+              nextPlacements[other.id] = prevSlot;
+            } else {
+              delete nextPlacements[other.id];
+            }
+          }
+        }
         nextPlacements[ev.id] = ev.position;
         return {
           draft: { placements: nextPlacements },
@@ -966,6 +976,8 @@ function handleAccuseSubmit(
     check = alreadyProvable
       ? { proofStatus: "wrong", matchedSet: null, missingClues: [] }
       : { proofStatus: "proved", matchedSet: [], missingClues: [] };
+  } else if (instr.cantTellExpected) {
+    check = { proofStatus: "wrong", matchedSet: null, missingClues: [] };
   }
   const draft = {
     selectedAnswer: action.answer,

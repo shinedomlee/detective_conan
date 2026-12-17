@@ -7,6 +7,9 @@ const SUSPECT_COLORS: Record<string, { coat: string; skin: string; cap: string |
   ali: { coat: "#BE123C", skin: "#FDE68A", cap: "#BE123C" },
   mei: { coat: "#1D4ED8", skin: "#FDE68A", cap: null },
   raj: { coat: "#0F766E", skin: "#FED7AA", cap: "#0284C7" },
+  nina: { coat: "#0D9488", skin: "#FDE68A", cap: null },
+  tomas: { coat: "#EA580C", skin: "#FED7AA", cap: "#FACC15" },
+  leo: { coat: "#4338CA", skin: "#FDE68A", cap: null },
 };
 
 function parseDraftEliminated(

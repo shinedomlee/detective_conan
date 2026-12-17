@@ -275,7 +275,9 @@ export type PackManifest = z.output<typeof PackManifestSchema>;
 export const PlayerSettingsSchema = z.object({
   readAloud: z.boolean().default(true),
   textSize: z.enum(["s", "m", "l"]).default("m"),
-  sessionReminderMinutes: z.number().int().min(5).max(120).optional(),
+  sessionReminderMinutes: z
+    .union([z.literal(0), z.number().int().min(5).max(120)])
+    .optional(),
 });
 export type PlayerSettings = z.output<typeof PlayerSettingsSchema>;
 
@@ -329,6 +331,7 @@ export const CarryItemRecordSchema = z.object({
   profileId: z.string().min(1),
   caseId: z.string().min(1),
   textKey: z.string().min(1),
+  text: z.string().min(1).optional(),
   shownAt: z.string().min(1),
   discussed: z.boolean(),
 });

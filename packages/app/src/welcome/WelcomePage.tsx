@@ -7,16 +7,21 @@ import { buildCasebookCatalog, filterCatalogCases, type CaseCatalogEntry } from 
 
 export interface WelcomePageProps {
   profile: Profile;
+  profiles: readonly Profile[];
   manifest: PackManifest;
   registries: RuntimeRegistries;
   snapshotsByCaseId: Record<string, VMSnapshot>;
   earnedCards: readonly EarnedCardRecord[];
   isSpeaking: boolean;
   storageWarning: string | null;
+  sessionReminderDue?: boolean;
+  onDismissSessionReminder?: () => void;
   onDismissStorageWarning: () => void;
   onUnlockSpeech: () => void;
   onToggleReadAloud: () => void;
   onChangeTextSize: (size: "s" | "m" | "l") => void;
+  onSwitchProfile: (profileId: string) => void;
+  onOpenParentDashboard: () => void;
   onOpenCase: (caseId: string) => void;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => Promise<{ ok: boolean; error?: string }>;
@@ -57,16 +62,21 @@ function getHeroCtaLabel(item: CaseCatalogEntry): string {
 
 export const WelcomePage: React.FC<WelcomePageProps> = ({
   profile,
+  profiles,
   manifest,
   registries,
   snapshotsByCaseId,
   earnedCards,
   isSpeaking,
   storageWarning,
+  sessionReminderDue,
+  onDismissSessionReminder,
   onDismissStorageWarning,
   onUnlockSpeech,
   onToggleReadAloud,
   onChangeTextSize,
+  onSwitchProfile,
+  onOpenParentDashboard,
   onOpenCase,
   onExportBackup,
   onImportBackup,
@@ -106,6 +116,29 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
 
       <main className={`stage-main stage-main--${profile.settings.textSize} welcome-main`}>
         <IpadInstallBanner />
+
+        {sessionReminderDue && onDismissSessionReminder && (
+          <div
+            role="status"
+            data-testid="break-reminder-banner"
+            className="comic-panel-sm"
+            style={{
+              padding: "0.75rem 1rem",
+              background: "var(--comic-amber-soft)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+            }}
+          >
+            <span style={{ fontWeight: 700, fontSize: "0.88rem" }}>
+              Great detective work! Ready for a short eye break before the next case?
+            </span>
+            <button type="button" className="control-btn" onClick={onDismissSessionReminder}>
+              Keep Playing
+            </button>
+          </div>
+        )}
 
         {storageWarning && (
           <div
@@ -148,8 +181,8 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
               </span>
             </div>
 
-            {resumeCase && (
-              <div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+              {resumeCase && (
                 <button
                   type="button"
                   className="comic-btn comic-btn--primary"
@@ -158,8 +191,42 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                 >
                   {getHeroCtaLabel(resumeCase)}
                 </button>
-              </div>
-            )}
+              )}
+
+              {profiles.length > 1 && (
+                <select
+                  aria-label="Switch detective profile"
+                  data-testid="profile-select"
+                  value={profile.id}
+                  onChange={(e) => onSwitchProfile(e.target.value)}
+                  style={{
+                    minHeight: "44px",
+                    padding: "0.45rem 0.7rem",
+                    borderRadius: "10px",
+                    border: "2px solid var(--comic-ink)",
+                    background: "var(--comic-paper)",
+                    font: "inherit",
+                    fontSize: "max(16px, 1em)",
+                    fontWeight: 800,
+                  }}
+                >
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Detective: {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <button
+                type="button"
+                className="comic-btn comic-btn--ghost"
+                data-testid="open-parent-btn"
+                onClick={onOpenParentDashboard}
+              >
+                Parent View
+              </button>
+            </div>
           </div>
 
           <div className="welcome-hero__art" aria-hidden="true">

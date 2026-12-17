@@ -8,6 +8,9 @@ const SPEAKER_BADGE_COLORS: Record<string, string> = {
   watson: "#93C5FD",
   mei: "#C4B5FD",
   raj: "#FDBA74",
+  nina: "#5EEAD4",
+  tomas: "#FDBA74",
+  leo: "#A5B4FC",
   narrator: "#E2E8F0",
 };
 

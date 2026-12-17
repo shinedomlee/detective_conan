@@ -121,4 +121,17 @@ describe("IdbStorageAdapter & MemoryStorageAdapter", () => {
     await expect(storage.importAll({ schemaVersion: 99, profiles: [] })).rejects.toThrow();
     expect((await storage.getProfile("chris"))?.name).toBe("Chris");
   });
+
+  it("reads and writes metadata records cleanly in both adapters", async () => {
+    const dbName = `dc-meta-${Math.random().toString(36).slice(2)}`;
+    const idb = new IdbStorageAdapter({ dbName });
+    openAdapters.push(idb);
+    const mem = new MemoryStorageAdapter();
+
+    await idb.setMeta({ key: "active_profile", value: "chris" });
+    await mem.setMeta({ key: "active_profile", value: "chris" });
+    expect((await idb.getMeta("active_profile"))?.value).toBe("chris");
+    expect((await mem.getMeta("active_profile"))?.value).toBe("chris");
+    expect(await idb.getMeta("missing")).toBeNull();
+  });
 });

@@ -162,4 +162,17 @@ instances:
     expect(paramRes.ok).toBe(false);
     expect(paramRes.diagnostics.some((d) => d.code === "CC-16")).toBe(true);
   });
+
+  it("expands and verifies every production side-case template under content/templates/", () => {
+    const tplDir = path.join(REPO_ROOT, "content/templates");
+    const files = fs.readdirSync(tplDir).filter((f) => f.endsWith(".template.yaml")).sort();
+    expect(files.length).toBeGreaterThanOrEqual(2);
+    for (const f of files) {
+      const yaml = fs.readFileSync(path.join(tplDir, f), "utf8");
+      const res = expandSideCaseTemplate(yaml, registries, f);
+      expect(res.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      expect(res.ok).toBe(true);
+      expect(res.instances.length).toBeGreaterThanOrEqual(2);
+    }
+  });
 });

@@ -355,5 +355,65 @@ describe("Pure Step VM (stepVm)", () => {
     expect(supState.interactionState?.draft).toEqual({ selectedId: null });
     supState = submitAnswer(supState, supCase.prog, { selectedId: "s2" });
     expect(supState.lastResult?.status).toBe("correct");
+
+    // 3) timeline@1 @worked-item hint evicts/swaps any colliding unlocked occupant cleanly
+    const tlSwapCase = makeSingleComponentProgram("timeline@1", {
+      events: [
+        { id: "e1", textKey: "s.tl1", position: 0 },
+        { id: "e2", textKey: "s.tl2", position: 1 },
+      ],
+    });
+    let tlSwap = stateAtInteract(tlSwapCase.prog, tlSwapCase.pc);
+    tlSwap = reduceVM(
+      {
+        ...tlSwap,
+        interactionState: {
+          ...tlSwap.interactionState!,
+          hintsUsed: 2,
+          draft: { placements: { e1: 1, e2: 0 } },
+        },
+      },
+      { type: "REQUEST_HINT" },
+      tlSwapCase.prog,
+      policy
+    ).state;
+    expect(tlSwap.interactionState?.draft).toEqual({ placements: { e1: 0, e2: 1 } });
+
+    // 4) cantTellExpected: true skips Watson gate on suspect guesses and runs @on wrong cleanly
+    const accusePc = baseProgram.program.findIndex((i) => i.op === "accuse");
+    const midCantTellProg: CaseProgramV1 = {
+      ...baseProgram,
+      program: baseProgram.program.map((ins, idx) =>
+        idx === accusePc && ins.op === "accuse"
+          ? { ...ins, allowCantTell: true, cantTellExpected: true }
+          : ins
+      ),
+    };
+    const midBase = initVM({ profileId: "chris", program: midCantTellProg, policy }).state;
+    const midAtAccuse = {
+      ...midBase,
+      pc: accusePc,
+      tools: { ...midBase.tools, clues: ["K1"] },
+      interactionState: {
+        stepId: "accuse_owner",
+        attempts: 0,
+        hintsUsed: 0,
+        draft: {},
+        workedIndices: [],
+        wrongIndices: [],
+        activeHintKey: null,
+        activeHintWorkedNote: null,
+        watsonIntercepted: false,
+      },
+    };
+    const midWrong = reduceVM(
+      midAtAccuse,
+      { type: "SUBMIT_ACCUSE", answer: "mei", attachedClues: ["K1"] },
+      midCantTellProg,
+      policy
+    );
+    expect(midWrong.state.lastResult?.status).toBe("wrong");
+    expect(midWrong.state.lastResult?.proofStatus).toBe("wrong");
+    expect(midWrong.state.reputationStars).toBe(2);
   });
 });

@@ -13,6 +13,29 @@ const SAMPLE_STRINGS: Record<string, string> = {
   "s.k2": "Flight cards for Ali (Osaka), Mei (Tokyo), and Raj (Bangkok)",
   "s.elim.prompt": "Cross out the passengers who are not flying to Tokyo.",
   "s.accuse.q": "Whose boarding pass is it?",
+  "s.venn.prompt": "Sort each clue card into Blue Ribbon, Green Tag, or Both.",
+  "s.v.c1": "Blue ribbon",
+  "s.v.c2": "Green tag",
+  "s.v.i1": "Ali's bag (ribbon only)",
+  "s.v.i2": "Mei's bag (ribbon and tag)",
+  "s.seg.prompt": "Tap | where the sighting stops and the guess starts.",
+  "s.seg.l": "Saw it",
+  "s.seg.r": "Thinks it",
+  "s.seg.t1": "I saw a red tag,",
+  "s.seg.t2": "so Ali must be",
+  "s.seg.t3": "late.",
+  "s.tl.prompt": "Order the events around the missing trolley window.",
+  "s.tl.win": "Vanishing window",
+  "s.tl.e1": "Bumble parks trolley",
+  "s.tl.e2": "Crew enters lounge",
+  "s.grid.prompt": "Tick ✓ for each passenger's flight.",
+  "s.g.r1": "Ali",
+  "s.g.r2": "Mei",
+  "s.g.c1": "Osaka",
+  "s.g.c2": "Tokyo",
+  "s.sup.prompt": "Test each witness story — which avoids a clash?",
+  "s.sup.1": "Only Ali opened the locker.",
+  "s.sup.2": "The locker key stayed with Mei.",
 };
 
 const SAMPLE_WORLD: CompiledWorld = {
@@ -67,12 +90,70 @@ export const ComponentSandbox: React.FC<{ componentKind: string }> = ({ componen
             promptKey: "s.elim.prompt",
             expectedSurvivors: ["mei"],
           }
-        : {
-            unknown: "owner",
-            questionKey: "s.accuse.q",
-            confidence: true,
-            allowCantTell: false,
-          };
+        : componentKind === "venn"
+          ? {
+              promptKey: "s.venn.prompt",
+              circles: [
+                { id: "ribbon", labelKey: "s.v.c1" },
+                { id: "tag", labelKey: "s.v.c2" },
+              ],
+              items: [
+                { textKey: "s.v.i1", answer: "ribbon", locked: true },
+                { textKey: "s.v.i2", answer: "ribbon+tag", traps: { neither: "F2-T1" } },
+              ],
+            }
+          : componentKind === "segment"
+            ? {
+                promptKey: "s.seg.prompt",
+                items: [
+                  {
+                    tokenKeys: ["s.seg.t1", "s.seg.t2", "s.seg.t3"],
+                    splitAfter: 0,
+                    leftLabelKey: "s.seg.l",
+                    rightLabelKey: "s.seg.r",
+                    traps: { "1": "F1-T1" },
+                  },
+                ],
+              }
+            : componentKind === "timeline"
+              ? {
+                  promptKey: "s.tl.prompt",
+                  window: { startIndex: 0, endIndex: 1, labelKey: "s.tl.win" },
+                  events: [
+                    { id: "e1", textKey: "s.tl.e1", position: 0 },
+                    { id: "e2", textKey: "s.tl.e2", position: 1 },
+                  ],
+                }
+              : componentKind === "grid"
+                ? {
+                    promptKey: "s.grid.prompt",
+                    rows: [
+                      { id: "ali", labelKey: "s.g.r1" },
+                      { id: "mei", labelKey: "s.g.r2" },
+                    ],
+                    cols: [
+                      { id: "osaka", labelKey: "s.g.c1" },
+                      { id: "tokyo", labelKey: "s.g.c2" },
+                    ],
+                    solution: { ali: "osaka", mei: "tokyo" },
+                    traps: { "ali:tokyo": "D6-T2" },
+                  }
+                : componentKind === "suppose"
+                  ? {
+                      promptKey: "s.sup.prompt",
+                      statements: [
+                        { id: "st1", speaker: "ali", textKey: "s.sup.1", clashesWith: ["st2"] },
+                        { id: "st2", speaker: "mei", textKey: "s.sup.2", clashesWith: ["st1"] },
+                      ],
+                      answer: "st2",
+                      traps: { st1: "D5-T1" },
+                    }
+                  : {
+                      unknown: "owner",
+                      questionKey: "s.accuse.q",
+                      confidence: true,
+                      allowCantTell: false,
+                    };
 
   return (
     <div className="app-shell">

@@ -306,8 +306,17 @@ units:
       example: "If all crew wear badges and this visitor has no badge, they cannot be crew."
     objectives:
       D2.R1.a: { rank: R1, text: "Reason about all, some, and none using group circles and badges" }
-    traps: {}
-    patterns: {}
+    traps:
+      D2-T1:
+        name: Swapped "all A are B" backwards
+        defaultFeedback: "Watch the arrows! 'All crew wear badges' does NOT mean everyone with a badge is crew."
+      D2-T2:
+        name: Confused "some" with "all"
+        defaultFeedback: "'Some' only means at least one — it leaves room for others outside that circle."
+    patterns:
+      D2-P1:
+        name: Group circle placement
+        component: venn@1
 
   D3:
     pillar: D
@@ -319,8 +328,17 @@ units:
       example: "If A happened before B and B before C, then A happened before C."
     objectives:
       D3.R1.a: { rank: R1, text: "Order witness events on a timeline and rule out anyone with an alibi" }
-    traps: {}
-    patterns: {}
+    traps:
+      D3-T1:
+        name: Reversed before/after order
+        defaultFeedback: "Read the time word again — which event had to finish earlier?"
+      D3-T2:
+        name: Ignored alibi time window
+        defaultFeedback: "Check the highlighted window! Someone far away then could not have taken it."
+    patterns:
+      D3-P1:
+        name: Event timeline & window
+        component: timeline@1
 
   D4:
     pillar: D
@@ -332,8 +350,25 @@ units:
       example: "If the parrot was here, there'd be feathers. No feathers means no parrot."
     objectives:
       D4.R1.a: { rank: R1, text: "Use the two safe if-then moves and spot backwards traps" }
-    traps: {}
-    patterns: {}
+    traps:
+      D4-T1:
+        name: Ran if-then rule backwards
+        defaultFeedback: "Careful! Seeing the result Q does NOT prove P happened — something else could cause Q."
+      D4-T2:
+        name: Denied the antecedent
+        defaultFeedback: "Careful! Knowing P did not happen does NOT prove Q stayed away."
+    patterns:
+      D4-P1:
+        name: Safe move vs backwards trap
+        component: classify@1
+        defaults:
+          variant: bins
+          bins:
+            - { id: safe, label: Safe move, icon: check }
+            - { id: trap, label: Backwards trap, icon: thought }
+        defaultTraps:
+          safe: { trap: D4-T2 }
+          trap: { safe: D4-T1 }
 
   D5:
     pillar: D
@@ -345,8 +380,17 @@ units:
       example: "If supposing witness A tells the truth breaks the clue board, A must be mistaken."
     objectives:
       D5.R1.a: { rank: R1, text: "Suppose one statement true and check whether all clues stay consistent" }
-    traps: {}
-    patterns: {}
+    traps:
+      D5-T1:
+        name: Missed clashing witness statement
+        defaultFeedback: "Tap 'Suppose True' first — notice which other statements clash with this one!"
+      D5-T2:
+        name: Picked story contradicting known clue
+        defaultFeedback: "Test this claim against your Clue Board facts — it cannot stay true!"
+    patterns:
+      D5-P1:
+        name: Suppose-true clash check
+        component: suppose@1
 
   D6:
     pillar: D
@@ -358,5 +402,14 @@ units:
       example: "Rule out impossible person-to-item cells until each row and column locks in."
     objectives:
       D6.R1.a: { rank: R1, text: "Combine several clues on a suspect-trait grid to solve multi-item matches" }
-    traps: {}
-    patterns: {}
+    traps:
+      D6-T1:
+        name: Left conflicting ticks in same row or column
+        defaultFeedback: "Each row and column matches only once — clear extra ticks in that line."
+      D6-T2:
+        name: Missed forced elimination in grid
+        defaultFeedback: "Check the clues on the Clue Board and cross out impossible cells first."
+    patterns:
+      D6-P1:
+        name: Suspect-trait deduction grid
+        component: grid@1

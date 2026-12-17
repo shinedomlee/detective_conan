@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ParentPinRecordSchema,
   RingBufferLogger,
   VMSnapshotSchema,
   getTeachingPolicy,
+  type CarryItemRecord,
   type CaseProgramV1,
   type EarnedCardRecord,
   type LogEntry,
   type PackManifest,
+  type ParentPinRecord,
   type PlayEvent,
   type Profile,
   type RuntimeRegistries,
@@ -17,10 +20,12 @@ import {
   IdbStorageAdapter,
   PackLoadError,
   WebSpeechAdapter,
+  createParentPinRecord,
   loadPackManifest,
   loadRuntimeRegistries,
   loadVerifiedCaseProgram,
   requestPersistentStorage,
+  verifyParentPin,
   type SpeechPort,
   type StoragePort,
 } from "@dc/adapters";
@@ -102,7 +107,34 @@ function makeDefaultProfile(): Profile {
     avatar: "watson",
     rank: "R1",
     createdAt: new Date().toISOString(),
-    settings: { readAloud: true, textSize: "m" },
+    settings: { readAloud: true, textSize: "m", sessionReminderMinutes: 20 },
+  };
+}
+
+const META_ACTIVE_PROFILE = "active_profile";
+const META_PARENT_PIN = "parent_pin";
+
+async function loadParentData(
+  storage: StoragePort,
+  profileId: string
+): Promise<{
+  profiles: Profile[];
+  allEvents: PlayEvent[];
+  carryItems: CarryItemRecord[];
+  parentPinRecord: ParentPinRecord | null;
+}> {
+  const [profiles, allEvents, carryItems, pinMeta] = await Promise.all([
+    storage.listProfiles(),
+    storage.listEvents(profileId),
+    storage.listCarryItems(profileId),
+    storage.getMeta(META_PARENT_PIN),
+  ]);
+  const pinParsed = pinMeta ? ParentPinRecordSchema.safeParse(pinMeta.value) : null;
+  return {
+    profiles,
+    allEvents,
+    carryItems,
+    parentPinRecord: pinParsed?.success ? pinParsed.data : null,
   };
 }
 
@@ -131,6 +163,12 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
   const [announcement, setAnnouncement] = useState("");
   const [resetNonce, setResetNonce] = useState(0);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [allEvents, setAllEvents] = useState<PlayEvent[]>([]);
+  const [carryItems, setCarryItems] = useState<CarryItemRecord[]>([]);
+  const [parentPinRecord, setParentPinRecord] = useState<ParentPinRecord | null>(null);
+  const [sessionReminderDue, setSessionReminderDue] = useState(false);
+  const sessionStartMsRef = useRef<number>(Date.now());
 
   const sessionRef = useRef<SessionLoadState>(session);
   sessionRef.current = session;
@@ -279,11 +317,25 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
           throw new PackLoadError("INVALID_MANIFEST", "Pack contains no cases.");
         }
 
-        let profile = await storage.getProfile(DEFAULT_PROFILE_ID);
-        if (!profile) {
-          profile = makeDefaultProfile();
-          await storage.saveProfile(profile);
+        let allProfiles = await storage.listProfiles();
+        if (allProfiles.length === 0) {
+          const def = makeDefaultProfile();
+          await storage.saveProfile(def);
+          allProfiles = [def];
         }
+        const activeMeta = await storage.getMeta(META_ACTIVE_PROFILE);
+        const requestedProfileId = typeof activeMeta?.value === "string" ? activeMeta.value : DEFAULT_PROFILE_ID;
+        const profile =
+          allProfiles.find((p) => p.id === requestedProfileId) ??
+          allProfiles.find((p) => p.id === DEFAULT_PROFILE_ID) ??
+          allProfiles[0]!;
+
+        const parentData = await loadParentData(storage, profile.id);
+        if (cancelled) return;
+        setProfiles(parentData.profiles.length > 0 ? parentData.profiles : allProfiles);
+        setAllEvents(parentData.allEvents);
+        setCarryItems(parentData.carryItems);
+        setParentPinRecord(parentData.parentPinRecord);
 
         cachedMetaRef.current = { profile, manifest, registries };
 
@@ -407,14 +459,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       const resolveStr = (k: string) => program.strings[k] ?? k;
       const eventsToCommit: PlayEvent[] = [];
       const cardsToAward: { profileId: string; unitId: string; caseId: string; earnedAt: string }[] = [];
-      const carriesToEnqueue: {
-        id: string;
-        profileId: string;
-        caseId: string;
-        textKey: string;
-        shownAt: string;
-        discussed: boolean;
-      }[] = [];
+      const carriesToEnqueue: CarryItemRecord[] = [];
 
       for (const eff of effects) {
         if (eff.type === "SPEAK") {
@@ -437,6 +482,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
             profileId: profile.id,
             caseId: eff.caseId,
             textKey: eff.textKey,
+            text: resolveStr(eff.textKey),
             shownAt: new Date().toISOString(),
             discussed: false,
           });
@@ -444,11 +490,18 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       }
 
       if (eventsToCommit.length > 0) {
+        setAllEvents((prev) => [...prev, ...eventsToCommit]);
         setSession((prev) =>
           prev.status === "ready"
             ? { ...prev, events: [...prev.events, ...eventsToCommit] }
             : prev
         );
+      }
+      if (carriesToEnqueue.length > 0) {
+        setCarryItems((prev) => {
+          const existingIds = new Set(prev.map((q) => q.id));
+          return [...prev, ...carriesToEnqueue.filter((q) => !existingIds.has(q.id))];
+        });
       }
 
       if (
@@ -548,6 +601,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     if (cachedMetaRef.current) {
       cachedMetaRef.current = { ...cachedMetaRef.current, profile: nextProfile };
     }
+    setProfiles((prev) => prev.map((p) => (p.id === nextProfile.id ? nextProfile : p)));
     const nextState: SessionLoadState = { ...cur, profile: nextProfile };
     sessionRef.current = nextState;
     setSession(nextState);
@@ -565,6 +619,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       if (cachedMetaRef.current) {
         cachedMetaRef.current = { ...cachedMetaRef.current, profile: nextProfile };
       }
+      setProfiles((prev) => prev.map((p) => (p.id === nextProfile.id ? nextProfile : p)));
       const nextState: SessionLoadState = { ...cur, profile: nextProfile };
       sessionRef.current = nextState;
       setSession(nextState);
@@ -697,8 +752,19 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         const parsedJson: unknown = JSON.parse(jsonText);
         await storage.importAll(parsedJson);
 
+        const activeMeta = await storage.getMeta(META_ACTIVE_PROFILE);
+        const preferredId = typeof activeMeta?.value === "string" ? activeMeta.value : DEFAULT_PROFILE_ID;
+        const importedProfiles = await storage.listProfiles();
         const reloadedProfile =
-          (await storage.getProfile(DEFAULT_PROFILE_ID)) ?? cur.profile;
+          importedProfiles.find((p) => p.id === preferredId) ??
+          importedProfiles.find((p) => p.id === DEFAULT_PROFILE_ID) ??
+          importedProfiles[0] ??
+          cur.profile;
+        const parentData = await loadParentData(storage, reloadedProfile.id);
+        setProfiles(parentData.profiles.length > 0 ? parentData.profiles : importedProfiles);
+        setAllEvents(parentData.allEvents);
+        setCarryItems(parentData.carryItems);
+        setParentPinRecord(parentData.parentPinRecord);
         if (cachedMetaRef.current) {
           cachedMetaRef.current = { ...cachedMetaRef.current, profile: reloadedProfile };
         }
@@ -724,6 +790,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
           };
           sessionRef.current = nextState;
           setSession(nextState);
+          setResetNonce((n) => n + 1);
         } else {
           const nextState: SessionLoadState = {
             ...cur,
@@ -748,9 +815,148 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
 
   const dismissStorageWarning = useCallback(() => setStorageWarning(null), []);
 
+  const dismissSessionReminder = useCallback(() => {
+    sessionStartMsRef.current = Date.now();
+    setSessionReminderDue(false);
+  }, []);
+
+  const currentReminderMinutes =
+    session.status === "ready" || session.status === "welcome"
+      ? (session.profile.settings.sessionReminderMinutes ?? 20)
+      : 0;
+
+  useEffect(() => {
+    if (currentReminderMinutes <= 0) {
+      setSessionReminderDue(false);
+      return;
+    }
+    const timer = globalThis.setInterval(() => {
+      if (Date.now() - sessionStartMsRef.current >= currentReminderMinutes * 60_000) {
+        setSessionReminderDue(true);
+      }
+    }, 15_000);
+    return () => globalThis.clearInterval(timer);
+  }, [currentReminderMinutes]);
+
+  const setSessionReminderMinutes = useCallback(
+    (minutes: number) => {
+      const cur = sessionRef.current;
+      if (cur.status !== "ready" && cur.status !== "welcome") return;
+      const clamped = Math.max(0, Math.min(120, Math.round(minutes)));
+      const nextProfile: Profile = {
+        ...cur.profile,
+        settings: { ...cur.profile.settings, sessionReminderMinutes: clamped },
+      };
+      if (cachedMetaRef.current) {
+        cachedMetaRef.current = { ...cachedMetaRef.current, profile: nextProfile };
+      }
+      setProfiles((prev) => prev.map((p) => (p.id === nextProfile.id ? nextProfile : p)));
+      sessionStartMsRef.current = Date.now();
+      setSessionReminderDue(false);
+      const nextState: SessionLoadState = { ...cur, profile: nextProfile };
+      sessionRef.current = nextState;
+      setSession(nextState);
+      storage.saveProfile(nextProfile).catch((err) => reportStorageError("Reminder setting save failed", err));
+    },
+    [reportStorageError, storage]
+  );
+
+  const switchProfile = useCallback(
+    async (profileId: string) => {
+      const meta = cachedMetaRef.current;
+      if (!meta) return;
+      const seq = ++navSeqRef.current;
+      const target = await storage.getProfile(profileId);
+      if (!target || seq !== navSeqRef.current) return;
+      speech.cancel();
+      await flushPendingDraft();
+      if (seq !== navSeqRef.current) return;
+
+      await storage.setMeta({ key: META_ACTIVE_PROFILE, value: target.id });
+      if (seq !== navSeqRef.current) return;
+      const [progress, parentData] = await Promise.all([
+        loadCatalogProgress(storage, target.id, meta.manifest),
+        loadParentData(storage, target.id),
+      ]);
+      if (seq !== navSeqRef.current) return;
+
+      cachedMetaRef.current = { ...meta, profile: target };
+      setProfiles(parentData.profiles);
+      setAllEvents(parentData.allEvents);
+      setCarryItems(parentData.carryItems);
+      setParentPinRecord(parentData.parentPinRecord);
+      sessionStartMsRef.current = Date.now();
+      setSessionReminderDue(false);
+      updateBrowserCaseParam(null);
+
+      const nextState: SessionLoadState = {
+        status: "welcome",
+        profile: target,
+        manifest: meta.manifest,
+        registries: meta.registries,
+        snapshotsByCaseId: progress.snapshotsByCaseId,
+        earnedCards: progress.earnedCards,
+      };
+      sessionRef.current = nextState;
+      setSession(nextState);
+      syncLogs();
+    },
+    [flushPendingDraft, speech, storage, syncLogs]
+  );
+
+  const createProfile = useCallback(
+    async (name: string, avatar: string) => {
+      const slug = name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 16);
+      const id = `${slug || "kid"}-${Date.now().toString(36)}`;
+      const created: Profile = {
+        id,
+        name: name.trim(),
+        avatar,
+        rank: "R1",
+        createdAt: new Date().toISOString(),
+        settings: { readAloud: true, textSize: "m", sessionReminderMinutes: 20 },
+      };
+      await storage.saveProfile(created);
+      await switchProfile(created.id);
+    },
+    [storage, switchProfile]
+  );
+
+  const setParentPin = useCallback(
+    async (pin: string) => {
+      const record = await createParentPinRecord(pin);
+      await storage.setMeta({ key: META_PARENT_PIN, value: record });
+      setParentPinRecord(record);
+    },
+    [storage]
+  );
+
+  const verifyParentPinCode = useCallback(
+    async (pin: string) => {
+      if (!parentPinRecord) return false;
+      return verifyParentPin(pin, parentPinRecord);
+    },
+    [parentPinRecord]
+  );
+
   return useMemo(
     () => ({
       session,
+      profiles,
+      allEvents,
+      carryItems,
+      parentPinRecord,
+      sessionReminderDue,
+      dismissSessionReminder,
+      setSessionReminderMinutes,
+      switchProfile,
+      createProfile,
+      setParentPin,
+      verifyParentPinCode,
       isSpeaking,
       logs,
       announcement,
@@ -771,7 +977,11 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       importBackup,
     }),
     [
+      allEvents,
       announcement,
+      carryItems,
+      createProfile,
+      dismissSessionReminder,
       dismissStorageWarning,
       dispatchAction,
       exportBackup,
@@ -780,15 +990,22 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       logger,
       logs,
       openCase,
+      parentPinRecord,
+      profiles,
       resetNonce,
       restartCase,
       returnToWelcome,
       session,
+      sessionReminderDue,
+      setParentPin,
+      setSessionReminderMinutes,
       setTextSize,
       speakManual,
       storageWarning,
+      switchProfile,
       toggleReadAloud,
       unlockSpeech,
+      verifyParentPinCode,
     ]
   );
 }

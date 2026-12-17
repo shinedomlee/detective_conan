@@ -50,5 +50,38 @@ describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
     expect(wrongAccuse.finalState.reputationStars).toBe(2);
     expect(wrongAccuse.events.some((e) => e.proofStatus === "wrong" && e.status === "wrong")).toBe(true);
   });
+
+  it("completes all 8 Casebook 1 cases deterministically with continuous vs per-step snapshot parity", () => {
+    const packDir = path.resolve(__dirname, "../../../../dist/packs/cb1-airport");
+    const caseFiles = fs
+      .readdirSync(packDir)
+      .filter((f) => f.startsWith("cb1-") && f.endsWith(".case.json"))
+      .sort();
+    expect(caseFiles).toHaveLength(8);
+
+    for (const file of caseFiles) {
+      const prog = CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(path.join(packDir, file), "utf8")));
+      const direct = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: false });
+      const rehydrated = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: true });
+
+      expect(direct.finalState.completed).toBe(true);
+      expect(direct.finalState.reputationStars).toBe(3);
+      expect(rehydrated.finalState).toEqual(direct.finalState);
+      expect(rehydrated.events).toEqual(direct.events);
+
+      // Exercise Level-3 @worked-item hint path and accusation recovery paths on every Casebook 1 case
+      const hinted = runBotPlaythrough(prog, { type: "use_all_hints" });
+      expect(hinted.finalState.completed).toBe(true);
+      const wrongRecover = runBotPlaythrough(prog, { type: "wrong_accuse_then_prove" });
+      expect(wrongRecover.finalState.completed).toBe(true);
+      expect(wrongRecover.finalState.reputationStars).toBe(2);
+    }
+
+    // Verify trap triggering across M2 components directly on CB1-02 (venn), CB1-05 (timeline), CB1-07 (suppose)
+    const load = (name: string) => CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(path.join(packDir, name), "utf8")));
+    expect(runBotPlaythrough(load("cb1-02-wrong-suitcase.case.json"), { type: "trigger_trap", trapId: "F2-T1" }).events.some((e) => e.traps.includes("F2-T1"))).toBe(true);
+    expect(runBotPlaythrough(load("cb1-05-late-snack-trolley.case.json"), { type: "trigger_trap", trapId: "D3-T1" }).events.some((e) => e.traps.includes("D3-T1"))).toBe(true);
+    expect(runBotPlaythrough(load("cb1-07-three-witnesses.case.json"), { type: "trigger_trap", trapId: "D5-T1" }).events.some((e) => e.traps.includes("D5-T1"))).toBe(true);
+  });
 });
 

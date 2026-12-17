@@ -14,6 +14,7 @@ export interface CaseWrapUpProps {
   onImportBackup?: (jsonText: string) => Promise<{ ok: boolean; error?: string }>;
   onRestartCase: () => void;
   onBackToCases?: () => void;
+  onOpenParentDashboard?: () => void;
 }
 
 export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
@@ -28,6 +29,7 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
   onImportBackup,
   onRestartCase,
   onBackToCases,
+  onOpenParentDashboard,
 }) => {
   const [tab, setTab] = useState<"player" | "parent">("player");
 
@@ -269,7 +271,17 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
             </div>
           </div>
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: "0.6rem" }}>
+            {onOpenParentDashboard && (
+              <button
+                type="button"
+                data-testid="wrap-open-parent-dashboard-btn"
+                className="comic-btn comic-btn--ghost"
+                onClick={onOpenParentDashboard}
+              >
+                Full Parent Dashboard
+              </button>
+            )}
             <button type="button" className="comic-btn comic-btn--primary" onClick={onExportBackup}>
               Export Telemetry &amp; Save JSON
             </button>

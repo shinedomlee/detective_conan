@@ -53,10 +53,12 @@ test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
     expect(largeSize).toBeGreaterThan(smallSize);
     await page.getByTestId("size-m").click();
 
-    // 1 playable + 7 upcoming Casebook 1 cases rendered
+    // All 8 Casebook 1 cases rendered and playable
     await expect(page.locator("[data-testid^='case-card-']")).toHaveCount(8);
+    await expect(page.getByTestId("welcome-hero")).toContainText("8 / 8 cases ready");
     await expect(page.getByTestId("play-case-CB1-01")).toHaveText("Play Case");
-    await expect(page.getByTestId("locked-case-CB1-02")).toBeVisible();
+    await expect(page.getByTestId("play-case-CB1-02")).toHaveText("Play Case");
+    await expect(page.getByTestId("play-case-CB1-08")).toHaveText("Play Case");
 
     // Case 1 shows both kid-friendly topic chips and formal reasoning subtitles
     const case1Card = page.getByTestId("case-card-CB1-01");

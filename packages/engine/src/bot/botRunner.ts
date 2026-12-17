@@ -1,12 +1,17 @@
 import {
   CompiledClassifyConfigSchema,
   CompiledEliminateConfigSchema,
+  CompiledGridConfigSchema,
+  CompiledSegmentConfigSchema,
+  CompiledSupposeConfigSchema,
+  CompiledTimelineConfigSchema,
+  CompiledVennConfigSchema,
   getTeachingPolicy,
   type CaseProgramV1,
   type PlayEvent,
   type VMSnapshot,
 } from "@dc/core";
-import { resolveExpectedSurvivors } from "../assessment/proofCheck.js";
+import { resolveExpectedSurvivors, type GridMark } from "../assessment/proofCheck.js";
 import {
   deserializeSnapshot,
   initVM,
@@ -159,40 +164,168 @@ export function runBotPlaythrough(
             durationMs: 900,
           },
         };
+      } else if (!action) {
+        const wantTrap = scenario.type === "trigger_trap" && !triggeredTrap ? scenario.trapId : undefined;
+        let answer: unknown = null;
+        let injectedTrap = false;
+
+        if (instr.component === "venn@1") {
+          const cfg = CompiledVennConfigSchema.parse(instr.config);
+          const assignments: Record<number, string> = {};
+          cfg.items.forEach((item, idx) => {
+            if (!item.locked && wantTrap && !injectedTrap && item.traps) {
+              const badKey = Object.entries(item.traps).find(([, tag]) => tag === wantTrap)?.[0];
+              if (badKey) {
+                assignments[idx] = badKey;
+                injectedTrap = true;
+                return;
+              }
+            }
+            assignments[idx] = item.answer;
+          });
+          answer = { assignments };
+        } else if (instr.component === "segment@1") {
+          const cfg = CompiledSegmentConfigSchema.parse(instr.config);
+          const splits: Record<number, number> = {};
+          cfg.items.forEach((item, idx) => {
+            if (!item.locked && wantTrap && !injectedTrap && item.traps) {
+              const badKey = Object.entries(item.traps).find(([, tag]) => tag === wantTrap)?.[0];
+              if (badKey !== undefined) {
+                splits[idx] = Number(badKey);
+                injectedTrap = true;
+                return;
+              }
+            }
+            splits[idx] = item.splitAfter;
+          });
+          answer = { splits };
+        } else if (instr.component === "timeline@1") {
+          const cfg = CompiledTimelineConfigSchema.parse(instr.config);
+          const placements: Record<string, number> = {};
+          cfg.events.forEach((ev) => {
+            placements[ev.id] = ev.position;
+          });
+          if (wantTrap && !injectedTrap) {
+            for (const ev of cfg.events) {
+              if (ev.locked || !ev.traps) continue;
+              const badPosStr = Object.entries(ev.traps).find(([, tag]) => tag === wantTrap)?.[0];
+              if (badPosStr !== undefined) {
+                const badPos = Number(badPosStr);
+                const other = cfg.events.find((o) => o.id !== ev.id && placements[o.id] === badPos);
+                if (other && !other.locked) {
+                  placements[other.id] = placements[ev.id]!;
+                  placements[ev.id] = badPos;
+                  injectedTrap = true;
+                  break;
+                }
+              }
+            }
+          }
+          answer = { placements };
+        } else if (instr.component === "grid@1") {
+          const cfg = CompiledGridConfigSchema.parse(instr.config);
+          const marks: Record<string, GridMark> = {};
+          for (const row of cfg.rows) {
+            const solCol = cfg.solution[row.id];
+            for (const col of cfg.cols) {
+              marks[`${row.id}:${col.id}`] = col.id === solCol ? "tick" : "cross";
+            }
+          }
+          if (wantTrap && !injectedTrap && cfg.traps) {
+            const cellKey = Object.entries(cfg.traps).find(([, tag]) => tag === wantTrap)?.[0];
+            if (cellKey) {
+              const [rId] = cellKey.split(":");
+              if (rId) {
+                for (const col of cfg.cols) {
+                  marks[`${rId}:${col.id}`] = `${rId}:${col.id}` === cellKey ? "tick" : "cross";
+                }
+                injectedTrap = true;
+              }
+            }
+          }
+          answer = { marks };
+        } else if (instr.component === "suppose@1") {
+          const cfg = CompiledSupposeConfigSchema.parse(instr.config);
+          let selectedId = cfg.answer;
+          if (wantTrap && !injectedTrap && cfg.traps) {
+            const badStmt = Object.entries(cfg.traps).find(([, tag]) => tag === wantTrap)?.[0];
+            if (badStmt) {
+              selectedId = badStmt;
+              injectedTrap = true;
+            }
+          }
+          answer = { selectedId };
+        }
+        if (injectedTrap) triggeredTrap = true;
+        if (answer !== null) {
+          action = {
+            type: "SUBMIT_INTERACTION",
+            result: {
+              status: injectedTrap ? "wrong" : "correct",
+              traps: injectedTrap && wantTrap ? [wantTrap] : [],
+              answer,
+              attempts: (state.interactionState?.attempts ?? 0) + 1,
+              hintsUsed: state.interactionState?.hintsUsed ?? 0,
+              durationMs: 900,
+            },
+          };
+        }
       }
     } else if (instr.op === "accuse") {
-      const proof = program.proofs[instr.unknown];
-      if (!proof) break;
-
-      if (scenario.type === "wrong_accuse_then_prove" && !triggeredWrongAccuse) {
-        triggeredWrongAccuse = true;
-        const wrongCandidate =
-          Object.keys(program.world?.collections[program.world.unknowns[instr.unknown]?.one_of ?? ""] ?? {})
-            .find((id) => id !== proof.answer) ?? "__wrong__";
-        action = {
-          type: "SUBMIT_ACCUSE",
-          answer: wrongCandidate,
-          attachedClues: [...(proof.sets[0] ?? [])],
-          confidence: "guess",
-          durationMs: 500,
-        };
-      } else if (scenario.type === "unproved_accuse_then_prove" && !triggeredUnproved) {
-        triggeredUnproved = true;
-        action = {
-          type: "SUBMIT_ACCUSE",
-          answer: proof.answer,
-          attachedClues: (proof.sets[0] ?? []).slice(0, 1),
-          confidence: "think",
-          durationMs: 600,
-        };
+      if (instr.cantTellExpected) {
+        if (scenario.type === "wrong_accuse_then_prove" && !triggeredWrongAccuse) {
+          triggeredWrongAccuse = true;
+          const truthCandidate = program.proofs[instr.unknown]?.answer ?? "__guess__";
+          action = {
+            type: "SUBMIT_ACCUSE",
+            answer: truthCandidate,
+            attachedClues: [...state.tools.clues],
+            confidence: "guess",
+            durationMs: 500,
+          };
+        } else {
+          action = {
+            type: "SUBMIT_ACCUSE",
+            answer: "cant_tell",
+            attachedClues: [...state.tools.clues],
+            confidence: "sure",
+            durationMs: 700,
+          };
+        }
       } else {
-        action = {
-          type: "SUBMIT_ACCUSE",
-          answer: proof.answer,
-          attachedClues: [...(proof.sets[0] ?? [])],
-          confidence: "sure",
-          durationMs: 1100,
-        };
+        const proof = program.proofs[instr.unknown];
+        if (!proof) break;
+
+        if (scenario.type === "wrong_accuse_then_prove" && !triggeredWrongAccuse) {
+          triggeredWrongAccuse = true;
+          const wrongCandidate =
+            Object.keys(program.world?.collections[program.world.unknowns[instr.unknown]?.one_of ?? ""] ?? {})
+              .find((id) => id !== proof.answer) ?? "__wrong__";
+          action = {
+            type: "SUBMIT_ACCUSE",
+            answer: wrongCandidate,
+            attachedClues: [...(proof.sets[0] ?? [])],
+            confidence: "guess",
+            durationMs: 500,
+          };
+        } else if (scenario.type === "unproved_accuse_then_prove" && !triggeredUnproved) {
+          triggeredUnproved = true;
+          action = {
+            type: "SUBMIT_ACCUSE",
+            answer: proof.answer,
+            attachedClues: (proof.sets[0] ?? []).slice(0, 1),
+            confidence: "think",
+            durationMs: 600,
+          };
+        } else {
+          action = {
+            type: "SUBMIT_ACCUSE",
+            answer: proof.answer,
+            attachedClues: [...(proof.sets[0] ?? [])],
+            confidence: "sure",
+            durationMs: 1100,
+          };
+        }
       }
     }
 

@@ -1,0 +1,78 @@
+schemaVersion: 1
+id: side-d1-elimination
+description: "Quick practice variants for D1 (Process of elimination)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: CB1-SIDE
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [D1]
+  assesses: [D1.R1.a]
+  minutes: 8
+  cast: [watson, ali, mei, raj]
+  world:
+    people:
+      ali: { tray: round, snack: apple }
+      mei: { tray: square, snack: {{snack}} }
+      raj: { tray: round, snack: banana }
+    shown: [people.tray]
+    unknown:
+      picker: { one_of: people }
+    truth:
+      picker: mei
+  clues:
+    K1:
+      text: "Only the {{snack}} wrapper remained."
+      source: saw
+      by: watson
+      logic: "picker.snack = '{{snack}}'"
+    K2:
+      text: "Tray chart listing snacks."
+      source: document
+      reveals: [people.snack]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Cross out anyone ruled out by our clues.
+
+  ## Model {beat: model}
+  WATSON: Match every trait carefully.
+
+  ## Try {beat: try}
+  @clue K1
+  @clue K2
+  ::: interact eliminate board
+  assesses: [D1.R1.a]
+  cards: people
+  :::
+
+  ## Prove {beat: prove}
+  ::: accuse picker
+  question: "Who left the wrapper?"
+  :::
+
+  ## Name {beat: name}
+  @card D1
+
+  ## Carry {beat: carry}
+  @carry "Rule out impossibilities before picking."
+instances:
+  - id: SIDE-D1-CANTEEN
+    params:
+      title: "Side Case: Canteen Snack"
+      order: 103
+      setting: school
+      scene: canteen
+      snack: pear
+  - id: SIDE-D1-TABLE
+    params:
+      title: "Side Case: Dining Snack"
+      order: 104
+      setting: kitchen
+      scene: dining-table
+      snack: mango

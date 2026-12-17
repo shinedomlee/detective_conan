@@ -1,0 +1,93 @@
+schemaVersion: 1
+id: side-f1-observation
+description: "Quick practice variants for F1 (Saw it vs Heard it vs Thinks it)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: CB1-SIDE
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [F1, D1]
+  assesses: [F1.R1.a, D1.R1.a]
+  minutes: 8
+  cast: [watson, hasty, ali, mei]
+  world:
+    people:
+      ali: { color: red, item: scarf }
+      mei: { color: blue, item: {{targetItem}} }
+    shown: [people.color]
+    unknown:
+      owner: { one_of: people }
+    truth:
+      owner: {{culprit}}
+  clues:
+    K1:
+      text: "Witness spotted the {{targetItem}} left nearby."
+      source: saw
+      by: watson
+      logic: "owner.item = '{{targetItem}}'"
+    K2:
+      text: "Lost-and-found list shows who brought that item."
+      source: document
+      reveals: [people.item]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Let's sort what was seen from what was guessed!
+
+  ## Model {beat: model}
+  @demo stmt item 1
+  WATSON: Watch item 1 cleanly.
+
+  ## Try {beat: try}
+  ::: interact classify stmt
+  pattern: F1-P1
+  assesses: [F1.R1.a]
+  items:
+    - text: "He must have dropped it earlier."
+      answer: thinks
+    - text: "I saw the {{targetItem}} on the chair."
+      answer: saw
+      traps: { thinks: F1-T2 }
+    - text: "A helper told me Ali wore red."
+      answer: heard
+      traps: { saw: F1-T3 }
+  :::
+
+  ## Prove {beat: prove}
+  @clue K1
+  @clue K2
+  ::: interact eliminate pick
+  assesses: [D1.R1.a]
+  cards: people
+  :::
+  ::: accuse owner
+  question: "Who left the item?"
+  :::
+
+  ## Name {beat: name}
+  @card F1
+
+  ## Carry {beat: carry}
+  @carry "Separate seen facts from guesses today."
+instances:
+  - id: SIDE-F1-SCHOOL
+    params:
+      title: "Side Case: School Scarf"
+      order: 101
+      setting: school
+      scene: classroom
+      targetItem: flask
+      culprit: mei
+  - id: SIDE-F1-KITCHEN
+    params:
+      title: "Side Case: Kitchen Mug"
+      order: 102
+      setting: kitchen
+      scene: home-kitchen
+      targetItem: apron
+      culprit: mei

@@ -24,6 +24,7 @@ export interface ComponentHostProps<TConfig = Record<string, unknown>> {
   mode: "play" | "demo" | "review";
   demoItemIndex?: number;
   lockedItems?: { index: number; answer: string }[];
+  hidePrompt?: boolean;
   initialDraft?: unknown;
   hintLevel: 0 | 1 | 2 | 3;
   hintText?: string;

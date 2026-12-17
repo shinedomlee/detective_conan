@@ -9,46 +9,31 @@ cases:
     order: 1
     file: cb1-01-lost-boarding-pass.case.md
     summary: "Captain Bumble spotted a red cap at Gate 7 — separate what she saw from what she guessed to return a lost pass."
-upcoming:
   - id: CB1-02
     order: 2
-    title: The Wrong Suitcase
+    file: cb1-02-wrong-suitcase.case.md
     summary: "Two look-alike cabin bags get swapped at baggage claim; match colour, ribbon, and airline tags."
-    units: [F2, D1]
-    minutes: 12
   - id: CB1-03
     order: 3
-    title: Badges Only
+    file: cb1-03-badges-only.case.md
     summary: "Security rules say all crew wear badges — decode exact quantifiers like 'all', 'some', and 'not all'."
-    units: [F3, D2]
-    minutes: 12
   - id: CB1-04
     order: 4
-    title: The Cockpit Key
+    file: cb1-04-cockpit-key.case.md
     summary: "Several airport clues look tempting alone; figure out which ones are merely needed versus enough to prove it."
-    units: [F4, D6]
-    minutes: 14
   - id: CB1-05
     order: 5
-    title: The Late Snack Trolley
-    summary: "Line up five witness sightings on the terminal timeline to find who was at Gate 7 when the snacks vanished."
-    units: [D3]
-    minutes: 12
+    file: cb1-05-late-snack-trolley.case.md
+    summary: "Line up witness sightings on the terminal timeline to find who was at Gate 7 when the snacks vanished."
   - id: CB1-06
     order: 6
-    title: The Feather Rule
+    file: cb1-06-feather-rule.case.md
     summary: "Follow an airport rule in the forward direction without falling for the backwards 'if–then' trap."
-    units: [D4]
-    minutes: 12
   - id: CB1-07
     order: 7
-    title: Three Witnesses
+    file: cb1-07-three-witnesses.case.md
     summary: "Two boarding-gate statements clash; test each story against the clues to spot the contradiction."
-    units: [D5]
-    minutes: 14
   - id: CB1-08
     order: 8
-    title: The Missing Model A380
+    file: cb1-08-missing-model-a380.case.md
     summary: "Finale across Skyport Terminal: combine sightings, timelines, and if–then rules — and know when it's too soon to accuse."
-    units: [F1, F4, D1, D3, D4]
-    minutes: 15

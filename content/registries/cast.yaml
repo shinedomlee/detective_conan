@@ -36,3 +36,21 @@ actors:
     role: Passenger in blue cap
     poses: [neutral, confused]
     voiceHint: en-SG
+  nina:
+    id: nina
+    name: Nina
+    role: Skyport baggage clerk
+    poses: [neutral, pointing, surprised, relieved]
+    voiceHint: en-SG
+  tomas:
+    id: tomas
+    name: Tomas
+    role: Ground crew chief
+    poses: [neutral, thinking, pointing, happy]
+    voiceHint: en-GB
+  leo:
+    id: leo
+    name: Leo
+    role: Cabin steward
+    poses: [neutral, confused, happy, embarrassed]
+    voiceHint: en-SG

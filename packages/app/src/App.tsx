@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { getTeachingPolicy, type Beat } from "@dc/core";
 import { ComponentSandbox } from "./components/sandbox/ComponentSandbox.js";
 import { DebugOverlay } from "./debug/DebugOverlay.js";
 import { ComponentHost } from "./host/ComponentHost.js";
+import { ParentPinDialog } from "./parent/ParentPinDialog.js";
 import { ErrorBoundary } from "./shell/ErrorBoundary.js";
 import { IpadInstallBanner } from "./shell/IpadInstallBanner.js";
 import { ToolsDock } from "./shell/ToolsDock.js";
@@ -13,6 +14,10 @@ import { DialogueBubble } from "./stage/DialogueBubble.js";
 import { StagePanel, layoutStageActors, type StageActorEntry } from "./stage/StagePanel.js";
 import { EvidenceDrawer, type DrawerTab } from "./tools/EvidenceDrawer.js";
 import { WelcomePage } from "./welcome/WelcomePage.js";
+
+const LazyParentDashboard = React.lazy(() =>
+  import("./parent/ParentDashboard.js").then((m) => ({ default: m.ParentDashboard }))
+);
 
 function readQueryParam(name: string): string | null {
   if (typeof window === "undefined") return null;
@@ -30,6 +35,17 @@ export const App: React.FC = () => {
 const CasePlayerApp: React.FC = () => {
   const {
     session,
+    profiles,
+    allEvents,
+    carryItems,
+    parentPinRecord,
+    sessionReminderDue,
+    dismissSessionReminder,
+    setSessionReminderMinutes,
+    switchProfile,
+    createProfile,
+    setParentPin,
+    verifyParentPinCode,
     isSpeaking,
     logs,
     announcement,
@@ -52,6 +68,8 @@ const CasePlayerApp: React.FC = () => {
 
   const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
   const [debugOpen, setDebugOpen] = useState<boolean>(() => readQueryParam("debug") === "1");
+  const [pinDialogOpen, setPinDialogOpen] = useState(false);
+  const [parentDashboardOpen, setParentDashboardOpen] = useState(false);
 
   useEffect(() => {
     if (session.status === "ready") {
@@ -102,24 +120,65 @@ const CasePlayerApp: React.FC = () => {
     );
   }
 
+  if ((session.status === "welcome" || session.status === "ready") && parentDashboardOpen) {
+    return (
+      <Suspense fallback={<div className="app-shell" style={{ padding: "2rem" }}>Opening Parent Dashboard...</div>}>
+        <LazyParentDashboard
+          profile={session.profile}
+          profiles={profiles}
+          registries={session.registries}
+          events={allEvents}
+          carryItems={carryItems}
+          onClose={() => setParentDashboardOpen(false)}
+          onSwitchProfile={async (pid) => {
+            await switchProfile(pid);
+          }}
+          onCreateProfile={createProfile}
+          onSetReminderMinutes={setSessionReminderMinutes}
+          onChangePin={setParentPin}
+          onExportBackup={() => void exportBackup()}
+          onImportBackup={importBackup}
+        />
+      </Suspense>
+    );
+  }
+
   if (session.status === "welcome") {
     return (
-      <WelcomePage
-        profile={session.profile}
-        manifest={session.manifest}
-        registries={session.registries}
-        snapshotsByCaseId={session.snapshotsByCaseId}
-        earnedCards={session.earnedCards}
-        isSpeaking={isSpeaking}
-        storageWarning={storageWarning}
-        onDismissStorageWarning={dismissStorageWarning}
-        onUnlockSpeech={unlockSpeech}
-        onToggleReadAloud={toggleReadAloud}
-        onChangeTextSize={setTextSize}
-        onOpenCase={(caseId) => void openCase(caseId)}
-        onExportBackup={() => void exportBackup()}
-        onImportBackup={importBackup}
-      />
+      <>
+        <WelcomePage
+          profile={session.profile}
+          profiles={profiles}
+          manifest={session.manifest}
+          registries={session.registries}
+          snapshotsByCaseId={session.snapshotsByCaseId}
+          earnedCards={session.earnedCards}
+          isSpeaking={isSpeaking}
+          storageWarning={storageWarning}
+          sessionReminderDue={sessionReminderDue}
+          onDismissSessionReminder={dismissSessionReminder}
+          onDismissStorageWarning={dismissStorageWarning}
+          onUnlockSpeech={unlockSpeech}
+          onToggleReadAloud={toggleReadAloud}
+          onChangeTextSize={setTextSize}
+          onSwitchProfile={(pid) => void switchProfile(pid)}
+          onOpenParentDashboard={() => setPinDialogOpen(true)}
+          onOpenCase={(caseId) => void openCase(caseId)}
+          onExportBackup={() => void exportBackup()}
+          onImportBackup={importBackup}
+        />
+        <ParentPinDialog
+          open={pinDialogOpen}
+          hasExistingPin={parentPinRecord !== null}
+          onVerifyPin={verifyParentPinCode}
+          onCreatePin={setParentPin}
+          onSuccess={() => {
+            setPinDialogOpen(false);
+            setParentDashboardOpen(true);
+          }}
+          onClose={() => setPinDialogOpen(false)}
+        />
+      </>
     );
   }
 
@@ -187,6 +246,29 @@ const CasePlayerApp: React.FC = () => {
 
       <main className={`stage-main stage-main--${profile.settings.textSize}`}>
         <IpadInstallBanner />
+
+        {sessionReminderDue && (
+          <div
+            role="status"
+            data-testid="break-reminder-banner"
+            className="comic-panel-sm"
+            style={{
+              padding: "0.75rem 1rem",
+              background: "var(--comic-amber-soft)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+            }}
+          >
+            <span style={{ fontWeight: 700, fontSize: "0.88rem" }}>
+              Great detective work! Ready for a short eye break after this step?
+            </span>
+            <button type="button" className="control-btn" onClick={dismissSessionReminder}>
+              Keep Playing
+            </button>
+          </div>
+        )}
 
         {storageWarning && (
           <div
@@ -320,6 +402,7 @@ const CasePlayerApp: React.FC = () => {
               onImportBackup={importBackup}
               onRestartCase={() => void restartCase()}
               onBackToCases={() => void returnToWelcome()}
+              onOpenParentDashboard={() => setPinDialogOpen(true)}
             />
           )}
         </ErrorBoundary>
@@ -357,6 +440,18 @@ const CasePlayerApp: React.FC = () => {
         onRestartCase={() => void restartCase()}
         onExportBackup={() => void exportBackup()}
         onImportBackup={importBackup}
+      />
+
+      <ParentPinDialog
+        open={pinDialogOpen}
+        hasExistingPin={parentPinRecord !== null}
+        onVerifyPin={verifyParentPinCode}
+        onCreatePin={setParentPin}
+        onSuccess={() => {
+          setPinDialogOpen(false);
+          setParentDashboardOpen(true);
+        }}
+        onClose={() => setPinDialogOpen(false)}
       />
     </div>
   );

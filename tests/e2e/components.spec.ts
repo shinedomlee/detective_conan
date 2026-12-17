@@ -69,5 +69,47 @@ test.describe("Standalone Component Sandboxes (PC-08)", () => {
     await expect(jsonBox).toContainText('"K2"');
     await expect(jsonBox).toContainText('"confidence": "sure"');
   });
+
+  test("venn@1 places unlocked items via tap-pick/tap-place and evaluates accurately", async ({ page }) => {
+    await page.goto("/?sandbox=venn");
+    await page.getByTestId("venn-item-1").locator(".draggable-card__handle").click();
+    await page.getByTestId("venn-zone-ribbon+tag").locator("button").first().click();
+    await page.getByTestId("venn-submit").click();
+    await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
+  });
+
+  test("segment@1 splits sentences at chosen boundary and evaluates accurately", async ({ page }) => {
+    await page.goto("/?sandbox=segment");
+    await page.getByTestId("segment-split-0-0").click();
+    await page.getByTestId("segment-submit").click();
+    await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
+  });
+
+  test("timeline@1 places events into slots across the critical window", async ({ page }) => {
+    await page.goto("/?sandbox=timeline");
+    await page.getByTestId("timeline-event-e1").locator(".draggable-card__handle").click();
+    await page.getByTestId("timeline-slot-0").locator("button").first().click();
+    await page.getByTestId("timeline-event-e2").locator(".draggable-card__handle").click();
+    await page.getByTestId("timeline-slot-1").locator("button").first().click();
+    await page.getByTestId("timeline-submit").click();
+    await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
+  });
+
+  test("grid@1 supports sticky deduction grid cells with auto-cross and evaluation", async ({ page }) => {
+    await page.goto("/?sandbox=grid");
+    await page.getByTestId("grid-cell-ali-osaka").click();
+    await page.getByTestId("grid-cell-mei-tokyo").click();
+    await page.getByTestId("grid-submit").click();
+    await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
+  });
+
+  test("suppose@1 highlights clashing witness statements and selects consistent story", async ({ page }) => {
+    await page.goto("/?sandbox=suppose");
+    await page.getByTestId("suppose-test-st1").click();
+    await expect(page.getByTestId("suppose-card-st2")).toContainText("CLASH!");
+    await page.getByTestId("suppose-pick-st2").click();
+    await page.getByTestId("suppose-submit").click();
+    await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
+  });
 });
 
