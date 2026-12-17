@@ -1,7 +1,11 @@
 import {
+  CompiledChooseConfigSchema,
   CompiledClassifyConfigSchema,
   CompiledEliminateConfigSchema,
   CompiledGridConfigSchema,
+  CompiledLinkConfigSchema,
+  CompiledMeterConfigSchema,
+  CompiledProbeConfigSchema,
   CompiledSegmentConfigSchema,
   CompiledSupposeConfigSchema,
   CompiledTimelineConfigSchema,
@@ -11,7 +15,11 @@ import {
   type PlayEvent,
   type VMSnapshot,
 } from "@dc/core";
-import { resolveExpectedSurvivors, type GridMark } from "../assessment/proofCheck.js";
+import {
+  evaluateProbeOutcome,
+  resolveExpectedSurvivors,
+  type GridMark,
+} from "../assessment/proofCheck.js";
 import {
   deserializeSnapshot,
   initVM,
@@ -255,6 +263,104 @@ export function runBotPlaythrough(
             }
           }
           answer = { selectedId };
+        } else if (instr.component === "choose@1") {
+          const cfg = CompiledChooseConfigSchema.parse(instr.config);
+          let selectedOptionId = cfg.answer;
+          const validSupportList = cfg.validSupportClues ?? [];
+          let supportClueId: string | null = cfg.evidence
+            ? (validSupportList[0] ?? null)
+            : (validSupportList.find((cid) => state.tools.clues.includes(cid)) ?? null);
+          if (wantTrap && !injectedTrap) {
+            const badOpt = Object.entries(cfg.traps ?? {}).find(([, tag]) => tag === wantTrap)?.[0];
+            if (badOpt) {
+              selectedOptionId = badOpt;
+              injectedTrap = true;
+            } else if (cfg.wrongClueTrap === wantTrap && validSupportList.length > 0) {
+              const allPool = [
+                ...(cfg.evidence?.map((e) => e.id) ?? []),
+                ...state.tools.clues,
+              ];
+              const wrongClue = allPool.find((id) => !validSupportList.includes(id));
+              if (wrongClue) {
+                supportClueId = wrongClue;
+                injectedTrap = true;
+              }
+            }
+          }
+          answer = { selectedOptionId, supportClueId };
+        } else if (instr.component === "link@1") {
+          const cfg = CompiledLinkConfigSchema.parse(instr.config);
+          const edges = cfg.solution.map((e) => ({ from: e.from, to: e.to }));
+          if (wantTrap && !injectedTrap && cfg.traps) {
+            const trapEdge = Object.entries(cfg.traps).find(([, tag]) => tag === wantTrap)?.[0];
+            if (trapEdge) {
+              const [from, to] = trapEdge.split("->");
+              if (from && to) {
+                const unlockedIdx = cfg.solution.findIndex((e) => !e.locked);
+                if (unlockedIdx >= 0) {
+                  edges[unlockedIdx] = { from, to };
+                } else {
+                  edges.push({ from, to });
+                }
+                injectedTrap = true;
+              }
+            }
+          }
+          answer = { edges };
+        } else if (instr.component === "probe@1") {
+          const cfg = CompiledProbeConfigSchema.parse(instr.config);
+          const trials: Array<{ settings: Record<string, string>; resultKey: string }> = [];
+          let selectedConclusionId = cfg.answer;
+          if (wantTrap && !injectedTrap && cfg.unfairTestTrap === wantTrap && cfg.requireFairTest) {
+            const confounded = { ...cfg.baseline };
+            let changed = 0;
+            for (const f of cfg.factors) {
+              const alt = f.options.find((o) => o.id !== cfg.baseline[f.id]);
+              if (alt) {
+                confounded[f.id] = alt.id;
+                changed += 1;
+              }
+              if (changed >= 2) break;
+            }
+            trials.push({
+              settings: confounded,
+              resultKey: evaluateProbeOutcome(cfg, confounded),
+            });
+            injectedTrap = true;
+          } else {
+            const targetDef = cfg.factors.find((f) => f.id === cfg.targetFactor);
+            const altOpt = targetDef?.options.find((o) => o.id !== cfg.baseline[cfg.targetFactor]);
+            const fair = altOpt
+              ? { ...cfg.baseline, [cfg.targetFactor]: altOpt.id }
+              : { ...cfg.baseline };
+            trials.push({
+              settings: fair,
+              resultKey: evaluateProbeOutcome(cfg, fair),
+            });
+            if (wantTrap && !injectedTrap && cfg.traps) {
+              const badConc = Object.entries(cfg.traps).find(([, tag]) => tag === wantTrap)?.[0];
+              if (badConc) {
+                selectedConclusionId = badConc;
+                injectedTrap = true;
+              }
+            }
+          }
+          answer = { trials, selectedConclusionId };
+        } else if (instr.component === "meter@1") {
+          const cfg = CompiledMeterConfigSchema.parse(instr.config);
+          const ratings: Record<number, string> = {};
+          cfg.items.forEach((item, idx) => {
+            if (!item.locked && wantTrap && !injectedTrap && item.traps) {
+              const badStop = Object.entries(item.traps).find(([, tag]) => tag === wantTrap)?.[0];
+              if (badStop) {
+                ratings[idx] = badStop;
+                injectedTrap = true;
+                return;
+              }
+            }
+            ratings[idx] = item.answer;
+          });
+          answer = { ratings };
         }
         if (injectedTrap) triggeredTrap = true;
         if (answer !== null) {

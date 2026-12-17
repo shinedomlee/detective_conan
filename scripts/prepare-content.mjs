@@ -9,17 +9,71 @@ const requireFromCompiler = createRequire(path.join(rootDir, "packages/compiler/
 const { parse: parseYaml } = requireFromCompiler("yaml");
 
 const coreModule = await import(path.join(rootDir, "packages/core/dist/index.js"));
-const { RuntimeRegistriesSchema } = coreModule;
+const { PackCatalogSchema, PackManifestSchema, RuntimeRegistriesSchema } = coreModule;
 
 const cliPath = path.join(rootDir, "packages/compiler/dist/cli.js");
 const registriesDir = path.join(rootDir, "content/registries");
-const casebookDir = path.join(rootDir, "content/casebooks/cb1-airport");
-const distPackOut = path.join(rootDir, "dist/packs/cb1-airport");
+const casebooksRoot = path.join(rootDir, "content/casebooks");
+const distPacksRoot = path.join(rootDir, "dist/packs");
 
-execFileSync(
-  process.execPath,
-  [cliPath, "pack", casebookDir, "--registries", registriesDir, "--out", distPackOut],
-  { cwd: rootDir, stdio: "inherit" }
+fs.rmSync(distPacksRoot, { recursive: true, force: true });
+fs.mkdirSync(distPacksRoot, { recursive: true });
+
+const packDirs = fs
+  .readdirSync(casebooksRoot, { withFileTypes: true })
+  .filter((ent) => ent.isDirectory() && fs.existsSync(path.join(casebooksRoot, ent.name, "casebook.yaml")))
+  .map((ent) => ent.name)
+  .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+const catalogEntries = [];
+const seenPackIds = new Set();
+for (const dirName of packDirs) {
+  const casebookDir = path.join(casebooksRoot, dirName);
+  const distPackOut = path.join(distPacksRoot, dirName);
+  execFileSync(
+    process.execPath,
+    [cliPath, "pack", casebookDir, "--registries", registriesDir, "--out", distPackOut],
+    { cwd: rootDir, stdio: "inherit" }
+  );
+  const manifestJson = JSON.parse(fs.readFileSync(path.join(distPackOut, "pack.json"), "utf8"));
+  const manifest = PackManifestSchema.parse(manifestJson);
+  if (seenPackIds.has(manifest.packId)) {
+    throw new Error(`Duplicate packId '${manifest.packId}' across casebooks in ${dirName}.`);
+  }
+  seenPackIds.add(manifest.packId);
+  catalogEntries.push({
+    packId: manifest.packId,
+    title: manifest.title,
+    ...(manifest.description !== undefined ? { description: manifest.description } : {}),
+    rank: manifest.rank,
+    setting: manifest.setting,
+    kind: manifest.kind ?? "story",
+    manifestUrl: `packs/${dirName}/pack.json`,
+    baseUrl: `packs/${dirName}`,
+    caseCount: manifest.cases.length,
+  });
+}
+
+function sortKeysDeep(value) {
+  if (Array.isArray(value)) return value.map(sortKeysDeep);
+  if (value && typeof value === "object") {
+    const sorted = {};
+    for (const key of Object.keys(value).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+      sorted[key] = sortKeysDeep(value[key]);
+    }
+    return sorted;
+  }
+  return value;
+}
+
+const catalog = PackCatalogSchema.parse({
+  formatVersion: "0.1",
+  packs: catalogEntries,
+});
+fs.writeFileSync(
+  path.join(distPacksRoot, "index.json"),
+  JSON.stringify(sortKeysDeep(catalog), null, 2) + "\n",
+  "utf8"
 );
 
 const curriculum = parseYaml(fs.readFileSync(path.join(registriesDir, "curriculum.yaml"), "utf8"));

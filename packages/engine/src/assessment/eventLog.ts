@@ -15,6 +15,11 @@ export interface BuildPlayEventInput {
   attempts: number;
   confidence?: PlayEvent["confidence"];
   durationMs: number;
+  eventKind?: PlayEvent["eventKind"];
+  answer?: unknown;
+  attachedClues?: readonly string[];
+  watsonRating?: PlayEvent["watsonRating"];
+  isCheckPack?: boolean;
 }
 
 export interface EventLogDeps {
@@ -43,6 +48,11 @@ export function buildPlayEvent(input: BuildPlayEventInput, deps: EventLogDeps): 
     ...(input.confidence !== undefined ? { confidence: input.confidence } : {}),
     durationMs: Math.max(0, input.durationMs),
     timestamp: deps.clock.nowIso(),
+    ...(input.eventKind !== undefined ? { eventKind: input.eventKind } : {}),
+    ...(input.answer !== undefined ? { answer: input.answer } : {}),
+    ...(input.attachedClues !== undefined ? { attachedClues: [...input.attachedClues] } : {}),
+    ...(input.watsonRating !== undefined ? { watsonRating: input.watsonRating } : {}),
+    ...(input.isCheckPack !== undefined ? { isCheckPack: input.isCheckPack } : {}),
   });
 }
 

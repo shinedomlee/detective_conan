@@ -1,8 +1,12 @@
 import {
   getVennRegionIds,
+  type CompiledChooseConfig,
   type CompiledClassifyConfig,
   type CompiledEliminateConfig,
   type CompiledGridConfig,
+  type CompiledLinkConfig,
+  type CompiledMeterConfig,
+  type CompiledProbeConfig,
   type CompiledSegmentConfig,
   type CompiledSupposeConfig,
   type CompiledTimelineConfig,
@@ -336,6 +340,265 @@ export function evaluateSuppose(
     status: "wrong",
     wrongIndices: [pickedIdx],
     traps: trapTag ? [trapTag] : [],
+  };
+}
+
+/**
+ * Evaluates a `choose@1` option + optional supporting clue submission.
+ */
+export function evaluateChoose(
+  config: CompiledChooseConfig,
+  answer: { selectedOptionId?: string | null; supportClueId?: string | null },
+  _workedIndices: readonly number[] = []
+): ClassifyEvalResult {
+  const selectedOptionId = answer.selectedOptionId ?? null;
+  const supportClueId = answer.supportClueId ?? null;
+  const pickedIdx = selectedOptionId
+    ? config.options.findIndex((opt) => opt.id === selectedOptionId)
+    : -1;
+  const requiresSupport = (config.validSupportClues?.length ?? 0) > 0;
+
+  if (!selectedOptionId || pickedIdx < 0 || (requiresSupport && !supportClueId)) {
+    return { complete: false, unplacedCount: 1, unplacedIndices: [0] };
+  }
+
+  if (selectedOptionId !== config.answer) {
+    const trapTag = config.traps?.[selectedOptionId];
+    return {
+      complete: true,
+      status: "wrong",
+      wrongIndices: [pickedIdx],
+      traps: trapTag ? [trapTag] : [],
+    };
+  }
+
+  if (requiresSupport && (!supportClueId || !config.validSupportClues?.includes(supportClueId))) {
+    const answerIdx = Math.max(
+      0,
+      config.options.findIndex((opt) => opt.id === config.answer)
+    );
+    return {
+      complete: true,
+      status: "wrong",
+      wrongIndices: [answerIdx],
+      traps: config.wrongClueTrap ? [config.wrongClueTrap] : [],
+    };
+  }
+
+  return { complete: true, status: "correct", wrongIndices: [], traps: [] };
+}
+
+/**
+ * Evaluates a `link@1` directed graph submission against locked + expected solution edges.
+ */
+export function evaluateLink(
+  config: CompiledLinkConfig,
+  edges: readonly { from: string; to: string }[],
+  workedIndices: readonly number[] = []
+): ClassifyEvalResult {
+  const workedSet = new Set(workedIndices);
+  const declaredNodes = new Set(config.nodes.map((n) => n.id));
+  const solutionKeys: string[] = [];
+  const solutionKeySet = new Set<string>();
+  const effectiveKeys = new Set<string>();
+  const invalidEdges = new Set<string>();
+
+  config.solution.forEach((edge, idx) => {
+    const key = `${edge.from}->${edge.to}`;
+    solutionKeys.push(key);
+    solutionKeySet.add(key);
+    if (edge.locked || workedSet.has(idx)) {
+      effectiveKeys.add(key);
+    }
+  });
+
+  for (const edge of edges) {
+    if (!edge.from || !edge.to) continue;
+    const key = `${edge.from}->${edge.to}`;
+    if (!declaredNodes.has(edge.from) || !declaredNodes.has(edge.to) || edge.from === edge.to) {
+      invalidEdges.add(key);
+      continue;
+    }
+    effectiveKeys.add(key);
+  }
+
+  const missingSolutionIndices: number[] = [];
+  solutionKeys.forEach((key, idx) => {
+    if (!effectiveKeys.has(key)) {
+      missingSolutionIndices.push(idx);
+    }
+  });
+
+  const extraEdgeKeys = [...effectiveKeys].filter((key) => !solutionKeySet.has(key));
+  const extraCount = extraEdgeKeys.length + invalidEdges.size;
+
+  if (effectiveKeys.size < solutionKeys.length && invalidEdges.size === 0) {
+    return {
+      complete: false,
+      unplacedCount: solutionKeys.length - effectiveKeys.size,
+      unplacedIndices: missingSolutionIndices,
+    };
+  }
+
+  const wrongIndices: number[] = [...missingSolutionIndices];
+  const traps: string[] = [];
+  const seenTraps = new Set<string>();
+
+  for (const edgeKey of extraEdgeKeys) {
+    const trapTag = config.traps?.[edgeKey];
+    if (trapTag && !seenTraps.has(trapTag)) {
+      seenTraps.add(trapTag);
+      traps.push(trapTag);
+    }
+  }
+
+  // Flag wrongIndices cleanly whenever extra/invalid edges make an otherwise-complete set wrong
+  if (wrongIndices.length === 0 && extraCount > 0) {
+    wrongIndices.push(solutionKeys.length);
+  }
+
+  const isCorrect = missingSolutionIndices.length === 0 && extraCount === 0;
+  return {
+    complete: true,
+    status: isCorrect ? "correct" : "wrong",
+    wrongIndices,
+    traps,
+  };
+}
+
+/**
+ * Resolves the result string key for a `probe@1` factor assignment.
+ */
+export function evaluateProbeOutcome(
+  config: CompiledProbeConfig,
+  settings: Readonly<Record<string, string>>
+): string {
+  for (const rule of config.outcomes) {
+    const matches = Object.entries(rule.when).every(([k, v]) => settings[k] === v);
+    if (matches) return rule.resultKey;
+  }
+  const matchesBaseline = Object.entries(config.baseline).every(
+    ([factorId, optId]) => settings[factorId] === optId
+  );
+  if (matchesBaseline) return config.baselineResultKey;
+  return config.defaultResultKey;
+}
+
+/**
+ * Checks whether a single `probe@1` trial isolated only `targetFactor` relative to baseline (C2).
+ */
+export function isFairProbeTrial(
+  baseline: Readonly<Record<string, string>>,
+  trialSettings: Readonly<Record<string, string>>,
+  targetFactor: string
+): { isFair: boolean; changedFactors: string[] } {
+  const baselineKeys = Object.keys(baseline);
+  const hasMissingFactor = baselineKeys.some((factorId) => trialSettings[factorId] === undefined);
+  const changedFactors = baselineKeys.filter(
+    (factorId) =>
+      trialSettings[factorId] !== undefined && trialSettings[factorId] !== baseline[factorId]
+  );
+  return {
+    isFair: !hasMissingFactor && changedFactors.length === 1 && changedFactors[0] === targetFactor,
+    changedFactors,
+  };
+}
+
+/**
+ * Evaluates a `probe@1` controlled-variable experiment submission.
+ */
+export function evaluateProbe(
+  config: CompiledProbeConfig,
+  answer: {
+    trials?: readonly { settings: Record<string, string> }[];
+    selectedConclusionId?: string | null;
+  },
+  _workedIndices: readonly number[] = []
+): ClassifyEvalResult {
+  const selectedId = answer.selectedConclusionId ?? null;
+  const pickedIdx = selectedId
+    ? config.conclusions.findIndex((c) => c.id === selectedId)
+    : -1;
+  if (!selectedId || pickedIdx < 0) {
+    return { complete: false, unplacedCount: 1, unplacedIndices: [0] };
+  }
+
+  const trials = answer.trials ?? [];
+  const hasFairTest =
+    !config.requireFairTest ||
+    trials.some((t) => isFairProbeTrial(config.baseline, t.settings, config.targetFactor).isFair);
+
+  if (!hasFairTest) {
+    return {
+      complete: true,
+      status: "wrong",
+      wrongIndices: [pickedIdx],
+      traps: config.unfairTestTrap ? [config.unfairTestTrap] : [],
+    };
+  }
+
+  if (selectedId !== config.answer) {
+    const trapTag = config.traps?.[selectedId];
+    return {
+      complete: true,
+      status: "wrong",
+      wrongIndices: [pickedIdx],
+      traps: trapTag ? [trapTag] : [],
+    };
+  }
+
+  return { complete: true, status: "correct", wrongIndices: [], traps: [] };
+}
+
+/**
+ * Evaluates a `meter@1` likelihood scale submission against primary and accepted stops.
+ */
+export function evaluateMeter(
+  config: CompiledMeterConfig,
+  ratings: Readonly<Record<number, string>>,
+  workedIndices: readonly number[] = []
+): ClassifyEvalResult {
+  const workedSet = new Set(workedIndices);
+  const stopIds = new Set(config.stops.map((s) => s.id));
+  const unplacedIndices: number[] = [];
+
+  for (let idx = 0; idx < config.items.length; idx++) {
+    const item = config.items[idx];
+    if (!item || item.locked || workedSet.has(idx)) continue;
+    const picked = ratings[idx];
+    if (!picked || !stopIds.has(picked)) {
+      unplacedIndices.push(idx);
+    }
+  }
+
+  if (unplacedIndices.length > 0) {
+    return { complete: false, unplacedCount: unplacedIndices.length, unplacedIndices };
+  }
+
+  const wrongIndices: number[] = [];
+  const traps: string[] = [];
+  const seenTraps = new Set<string>();
+
+  for (let idx = 0; idx < config.items.length; idx++) {
+    const item = config.items[idx];
+    if (!item || item.locked || workedSet.has(idx)) continue;
+    const picked = ratings[idx] as string;
+    const accepted = new Set([item.answer, ...(item.acceptedStops ?? [])]);
+    if (!accepted.has(picked)) {
+      wrongIndices.push(idx);
+      const trapTag = item.traps?.[picked];
+      if (trapTag && !seenTraps.has(trapTag)) {
+        seenTraps.add(trapTag);
+        traps.push(trapTag);
+      }
+    }
+  }
+
+  return {
+    complete: true,
+    status: wrongIndices.length === 0 ? "correct" : "wrong",
+    wrongIndices,
+    traps,
   };
 }
 

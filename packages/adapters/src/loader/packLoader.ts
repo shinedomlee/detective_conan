@@ -1,8 +1,10 @@
 import {
   CaseProgramV1Schema,
+  PackCatalogSchema,
   PackManifestSchema,
   RuntimeRegistriesSchema,
   type CaseProgramV1,
+  type PackCatalog,
   type PackManifest,
   type RuntimeRegistries,
 } from "@dc/core";
@@ -163,6 +165,40 @@ export async function loadVerifiedCaseProgram(
   }
 
   return program;
+}
+
+export async function loadPackCatalog(
+  catalogUrl: string,
+  fetcher: PackFetchPort = browserPackFetcher
+): Promise<PackCatalog> {
+  let bytes: Uint8Array;
+  try {
+    bytes = await fetcher.fetchBytes(catalogUrl);
+  } catch (err) {
+    if (err instanceof PackLoadError) throw err;
+    throw new PackLoadError("NETWORK_ERROR", `Could not fetch pack catalog: ${String(err)}`);
+  }
+
+  let json: unknown;
+  try {
+    json = JSON.parse(decodeUtf8(bytes));
+  } catch {
+    throw new PackLoadError("INVALID_MANIFEST", "Pack catalog is not valid JSON");
+  }
+
+  const parsed = PackCatalogSchema.safeParse(json);
+  if (!parsed.success) {
+    const rawFormat =
+      json && typeof json === "object" ? (json as Record<string, unknown>)["formatVersion"] : undefined;
+    if (rawFormat !== undefined && rawFormat !== "0.1") {
+      throw new PackLoadError(
+        "UNSUPPORTED_FORMAT",
+        `Unsupported pack catalog formatVersion '${String(rawFormat)}'. Expected '0.1'.`
+      );
+    }
+    throw new PackLoadError("INVALID_MANIFEST", "Pack catalog failed schema validation");
+  }
+  return parsed.data;
 }
 
 export async function loadRuntimeRegistries(

@@ -39,6 +39,7 @@ export const CasefileFrontmatterSchema = z.object({
   order: z.number().int().positive(),
   rank: RankSchema,
   setting: z.string().min(1),
+  kind: z.enum(["story", "check"]).default("story"),
   units: z.array(z.string().min(1)).min(1),
   assesses: z.array(z.string().min(1)).min(1),
   minutes: z.number().positive(),

@@ -179,5 +179,53 @@ describe("Mastery engine, top traps & side-case recommender (TA-09, TA-10, PV-03
 
     // Invalid nowIso throws rather than falling back to Date.now()
     expect(() => computeUnitMastery([], curriculum, "not-a-date")).toThrow(/Invalid ISO timestamp/);
+
+    // Check-pack runs and watson_coplay events never inflate story unit mastery
+    const checkAndCoplayEvents = [
+      makeEvent({
+        eventId: "chk1",
+        caseId: "CHK-01",
+        setting: "school",
+        assesses: ["F2.R1.a"],
+        status: "correct",
+        isCheckPack: true,
+        timestamp: "2026-12-01T10:00:00Z",
+      }),
+      makeEvent({
+        eventId: "chk2",
+        caseId: "CHK-02",
+        setting: "kitchen",
+        assesses: ["F2.R1.a"],
+        status: "correct",
+        isCheckPack: true,
+        timestamp: "2026-12-10T10:00:00Z",
+      }),
+      makeEvent({
+        eventId: "cop1",
+        caseId: "CB1-02",
+        setting: "airport",
+        assesses: ["F2.R1.a"],
+        eventKind: "watson_coplay",
+        watsonRating: "clear",
+        timestamp: "2026-12-11T10:00:00Z",
+      }),
+    ];
+    expect(computeUnitMastery(checkAndCoplayEvents, curriculum, nowIso)["F2"]?.status).toBe(
+      "not_started"
+    );
+
+    const checkTrapEvents = [
+      makeEvent({
+        eventId: "chk-trap-1",
+        caseId: "CHK-01",
+        setting: "school",
+        assesses: ["F1.R1.a"],
+        status: "wrong",
+        traps: ["F1-T1"],
+        isCheckPack: true,
+        timestamp: "2026-12-16T10:00:00Z",
+      }),
+    ];
+    expect(computeTopTraps(checkTrapEvents, curriculum, nowIso, 14, 3, "chris")).toEqual([]);
   });
 });

@@ -157,6 +157,7 @@ export const CaseProgramV1Schema = z.object({
     minutes: z.number().positive(),
     language: z.string(),
     languageBound: z.boolean(),
+    kind: z.enum(["story", "check"]).optional(),
   }),
   requires: z.object({
     engine: z.string(),
@@ -245,6 +246,11 @@ export const PlayEventSchema = z.object({
   confidence: ConfidenceLevelSchema.optional(),
   durationMs: z.number().nonnegative(),
   timestamp: z.string(),
+  eventKind: z.enum(["interaction", "accuse", "watson_coplay"]).optional(),
+  answer: z.unknown().optional(),
+  attachedClues: z.array(z.string()).optional(),
+  watsonRating: z.enum(["clear", "needs_work"]).optional(),
+  isCheckPack: z.boolean().optional(),
 });
 export type PlayEvent = z.output<typeof PlayEventSchema>;
 
@@ -255,6 +261,7 @@ export const PackManifestSchema = z.object({
   description: z.string().min(1).optional(),
   rank: RankSchema,
   setting: z.string(),
+  kind: z.enum(["story", "check"]).optional(),
   cases: z.array(
     z.object({
       id: z.string(),
@@ -272,12 +279,32 @@ export const PackManifestSchema = z.object({
 });
 export type PackManifest = z.output<typeof PackManifestSchema>;
 
+export const PackCatalogEntrySchema = z.object({
+  packId: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().min(1).optional(),
+  rank: RankSchema,
+  setting: z.string().min(1),
+  kind: z.enum(["story", "check"]).default("story"),
+  manifestUrl: z.string().min(1),
+  baseUrl: z.string().min(1),
+  caseCount: z.number().int().nonnegative(),
+});
+export type PackCatalogEntry = z.output<typeof PackCatalogEntrySchema>;
+
+export const PackCatalogSchema = z.object({
+  formatVersion: z.literal("0.1"),
+  packs: z.array(PackCatalogEntrySchema),
+});
+export type PackCatalog = z.output<typeof PackCatalogSchema>;
+
 export const PlayerSettingsSchema = z.object({
   readAloud: z.boolean().default(true),
   textSize: z.enum(["s", "m", "l"]).default("m"),
   sessionReminderMinutes: z
     .union([z.literal(0), z.number().int().min(5).max(120)])
     .optional(),
+  watsonCoPlay: z.boolean().default(true),
 });
 export type PlayerSettings = z.output<typeof PlayerSettingsSchema>;
 
@@ -343,6 +370,16 @@ export const StorageMetaRecordSchema = z.object({
 });
 export type StorageMetaRecord = z.output<typeof StorageMetaRecordSchema>;
 
+export const PlaytestNoteRecordSchema = z.object({
+  id: z.string().min(1),
+  profileId: z.string().min(1),
+  caseId: z.string().min(1),
+  caseVersion: z.string().min(1),
+  note: z.string().min(1),
+  createdAt: z.string().min(1),
+});
+export type PlaytestNoteRecord = z.output<typeof PlaytestNoteRecordSchema>;
+
 export const StorageExportBundleSchema = z.object({
   schemaVersion: z.literal(1),
   exportedAt: z.string().min(1),
@@ -352,6 +389,7 @@ export const StorageExportBundleSchema = z.object({
   cards: z.array(EarnedCardRecordSchema),
   carryQueue: z.array(CarryItemRecordSchema),
   meta: z.array(StorageMetaRecordSchema),
+  playtestNotes: z.array(PlaytestNoteRecordSchema).optional(),
 });
 export type StorageExportBundle = z.output<typeof StorageExportBundleSchema>;
 

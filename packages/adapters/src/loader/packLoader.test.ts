@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  loadPackCatalog,
   loadPackManifest,
   loadVerifiedCaseProgram,
   PackLoadError,
@@ -81,6 +82,25 @@ describe("PackLoader & SHA-256 verification (EN-01, NF-09)", () => {
         fetcher: goodFetcher,
       })
     ).rejects.toMatchObject({ code: "UNSUPPORTED_COMPONENT" });
+  });
+
+  it("loads and validates multi-pack index catalog (packs/index.json)", async () => {
+    const indexBytes = new Uint8Array(
+      fs.readFileSync(path.resolve(__dirname, "../../../../dist/packs/index.json"))
+    );
+    const fetcher = createMapFetcher({ "/packs/index.json": indexBytes });
+    const catalog = await loadPackCatalog("/packs/index.json", fetcher);
+    expect(catalog.formatVersion).toBe("0.1");
+    expect(catalog.packs[0]?.packId).toBe("CB1");
+    expect(catalog.packs[0]?.baseUrl).toBe("packs/cb1-airport");
+    expect(catalog.packs[0]?.caseCount).toBeGreaterThanOrEqual(8);
+
+    const badFetcher = createMapFetcher({
+      "/packs/index.json": new TextEncoder().encode('{"formatVersion":"9.9"}'),
+    });
+    await expect(loadPackCatalog("/packs/index.json", badFetcher)).rejects.toMatchObject({
+      code: "UNSUPPORTED_FORMAT",
+    });
   });
 
   it("matches NIST FIPS 180-4 vectors & Web Crypto across block boundaries and subarray offsets", async () => {

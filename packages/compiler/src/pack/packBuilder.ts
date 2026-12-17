@@ -79,6 +79,7 @@ export async function buildPackManifest(
     ...(manifest.description !== undefined ? { description: manifest.description } : {}),
     rank: manifest.rank,
     setting: manifest.setting,
+    ...(manifest.kind === "check" ? { kind: "check" as const } : {}),
     cases,
     ...(upcomingSorted !== undefined && upcomingSorted.length > 0 ? { upcoming: upcomingSorted } : {}),
   });

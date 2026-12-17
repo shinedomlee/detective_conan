@@ -415,5 +415,109 @@ describe("Pure Step VM (stepVm)", () => {
     expect(midWrong.state.lastResult?.status).toBe("wrong");
     expect(midWrong.state.lastResult?.proofStatus).toBe("wrong");
     expect(midWrong.state.reputationStars).toBe(2);
+
+    // 5) M3 LOG_WATSON_RATING & worked-item hints (choose@1, link@1, probe@1, meter@1)
+    const ratingOut = reduceVM(
+      midAtAccuse,
+      { type: "LOG_WATSON_RATING", stepId: "accuse_owner", rating: "needs_work" },
+      midCantTellProg,
+      policy
+    );
+    expect(ratingOut.state.pc).toBe(midAtAccuse.pc);
+    expect(ratingOut.effects[0]).toMatchObject({
+      type: "EMIT_EVENT",
+      event: { eventKind: "watson_coplay", watsonRating: "needs_work", status: "partial" },
+    });
+
+    const m3HintProg: CaseProgramV1 = {
+      ...baseProgram,
+      program: [
+        {
+          op: "interact",
+          id: "probe-step",
+          component: "probe@1",
+          assesses: ["F1.R1.a"],
+          mode: "play",
+          config: {
+            targetFactor: "wing",
+            factors: [
+              { id: "wing", labelKey: "w", options: [{ id: "wide", labelKey: "w1" }, { id: "narrow", labelKey: "w2" }] },
+              { id: "paper", labelKey: "p", options: [{ id: "light", labelKey: "p1" }, { id: "heavy", labelKey: "p2" }] },
+            ],
+            baseline: { wing: "wide", paper: "light" },
+            baselineResultKey: "r0",
+            outcomes: [{ when: { wing: "narrow", paper: "light" }, resultKey: "r1" }],
+            defaultResultKey: "r0",
+            conclusions: [{ id: "c1", textKey: "c1" }, { id: "c2", textKey: "c2" }],
+            answer: "c1",
+            requireFairTest: true,
+          },
+          hints: ["h1", "h2", "@worked-item"],
+          outcomes: { correct: "done" },
+        },
+        { op: "end" },
+      ],
+      labels: { done: 1 },
+      sourceMap: { "0": { file: "m3.case.md", line: 1, beat: "try" } },
+    };
+    const m3Init = initVM({ profileId: "chris", program: m3HintProg, policy }).state;
+    const probeWorked = reduceVM(
+      {
+        ...m3Init,
+        interactionState: { ...m3Init.interactionState!, hintsUsed: 2 },
+      },
+      { type: "REQUEST_HINT" },
+      m3HintProg,
+      policy
+    ).state;
+    const probeDraft = probeWorked.interactionState?.draft as {
+      trials: Array<{ changedFactors: string[]; resultKey: string }>;
+    };
+    expect(probeDraft.trials).toHaveLength(1);
+    expect(probeDraft.trials[0]?.changedFactors).toEqual(["wing"]);
+    expect(probeDraft.trials[0]?.resultKey).toBe("r1");
+
+    // 6) link@1 @worked-item hint prunes extra decoy edges cleanly when all solution edges are present
+    const linkHintProg: CaseProgramV1 = {
+      ...baseProgram,
+      program: [
+        {
+          op: "interact",
+          id: "link-step",
+          component: "link@1",
+          assesses: ["F1.R1.a"],
+          mode: "play",
+          config: {
+            nodes: [
+              { id: "a", labelKey: "a", group: "left" },
+              { id: "b", labelKey: "b", group: "right" },
+              { id: "c", labelKey: "c", group: "right" },
+            ],
+            solution: [{ from: "a", to: "b", labelKey: "l.ab" }],
+            traps: { "a->c": "F1-T1" },
+          },
+          hints: ["h1", "h2", "@worked-item"],
+          outcomes: { correct: "done" },
+        },
+        { op: "end" },
+      ],
+      labels: { done: 1 },
+      sourceMap: { "0": { file: "m3-link.case.md", line: 1, beat: "try" } },
+    };
+    const linkInit = initVM({ profileId: "chris", program: linkHintProg, policy }).state;
+    const linkWorked = reduceVM(
+      {
+        ...linkInit,
+        interactionState: {
+          ...linkInit.interactionState!,
+          hintsUsed: 2,
+          draft: { edges: [{ from: "a", to: "b" }, { from: "a", to: "c" }] },
+        },
+      },
+      { type: "REQUEST_HINT" },
+      linkHintProg,
+      policy
+    ).state;
+    expect(linkWorked.interactionState?.draft).toEqual({ edges: [{ from: "a", to: "b" }] });
   });
 });

@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type {
+  CompiledChooseConfig,
   CompiledClassifyConfig,
   CompiledEliminateConfig,
   CompiledGridConfig,
+  CompiledLinkConfig,
+  CompiledMeterConfig,
+  CompiledProbeConfig,
   CompiledSegmentConfig,
   CompiledSupposeConfig,
   CompiledTimelineConfig,
@@ -11,15 +15,21 @@ import type {
   ProofSpec,
 } from "@dc/core";
 import {
+  evaluateChoose,
   evaluateClassify,
   evaluateEliminate,
   evaluateGrid,
+  evaluateLink,
+  evaluateMeter,
+  evaluateProbe,
+  evaluateProbeOutcome,
   evaluateSegment,
   evaluateSuppose,
   evaluateTimeline,
   evaluateVenn,
   getRevealedAttributeRefs,
   getVisibleEntityAttributes,
+  isFairProbeTrial,
   verifyProof,
 } from "./proofCheck.js";
 
@@ -260,6 +270,178 @@ describe("proofCheck & epistemic attribute visibility", () => {
       status: "correct",
       wrongIndices: [],
       traps: [],
+    });
+  });
+
+  it("evaluates M3 components (choose@1, link@1, probe@1, meter@1)", () => {
+    const chooseCfg: CompiledChooseConfig = {
+      options: [
+        { id: "o1", textKey: "o1" },
+        { id: "o2", textKey: "o2" },
+      ],
+      answer: "o1",
+      evidence: [
+        { id: "e1", textKey: "e1" },
+        { id: "e2", textKey: "e2" },
+      ],
+      validSupportClues: ["e1"],
+      traps: { o2: "E1-T1" },
+      wrongClueTrap: "E1-T2",
+    };
+    expect(evaluateChoose(chooseCfg, { selectedOptionId: "o1", supportClueId: null })).toEqual({
+      complete: false,
+      unplacedCount: 1,
+      unplacedIndices: [0],
+    });
+    expect(evaluateChoose(chooseCfg, { selectedOptionId: "o1", supportClueId: "e2" })).toEqual({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [0],
+      traps: ["E1-T2"],
+    });
+    expect(evaluateChoose(chooseCfg, { selectedOptionId: "o1", supportClueId: "e1" })).toEqual({
+      complete: true,
+      status: "correct",
+      wrongIndices: [],
+      traps: [],
+    });
+
+    const linkCfg: CompiledLinkConfig = {
+      nodes: [
+        { id: "a", labelKey: "a", group: "left" },
+        { id: "b", labelKey: "b", group: "right" },
+        { id: "c", labelKey: "c", group: "right" },
+      ],
+      solution: [{ from: "a", to: "b" }],
+      traps: { "a->c": "E2-T1" },
+    };
+    expect(evaluateLink(linkCfg, [])).toEqual({
+      complete: false,
+      unplacedCount: 1,
+      unplacedIndices: [0],
+    });
+    expect(evaluateLink(linkCfg, [{ from: "a", to: "c" }])).toEqual({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [0],
+      traps: ["E2-T1"],
+    });
+    expect(evaluateLink(linkCfg, [{ from: "a", to: "b" }])).toEqual({
+      complete: true,
+      status: "correct",
+      wrongIndices: [],
+      traps: [],
+    });
+    expect(
+      evaluateLink(linkCfg, [
+        { from: "a", to: "b" },
+        { from: "a", to: "c" },
+      ])
+    ).toEqual({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [1],
+      traps: ["E2-T1"],
+    });
+    expect(
+      evaluateLink(linkCfg, [
+        { from: "a", to: "b" },
+        { from: "a", to: "unknown_node" },
+      ])
+    ).toMatchObject({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [1],
+    });
+
+    const probeCfg: CompiledProbeConfig = {
+      targetFactor: "wing",
+      factors: [
+        {
+          id: "wing",
+          labelKey: "f.wing",
+          options: [
+            { id: "wide", labelKey: "wide" },
+            { id: "narrow", labelKey: "narrow" },
+          ],
+        },
+        {
+          id: "weight",
+          labelKey: "f.weight",
+          options: [
+            { id: "light", labelKey: "light" },
+            { id: "heavy", labelKey: "heavy" },
+          ],
+        },
+      ],
+      baseline: { wing: "wide", weight: "light" },
+      baselineResultKey: "r.4m",
+      outcomes: [{ when: { wing: "narrow", weight: "light" }, resultKey: "r.7m" }],
+      defaultResultKey: "r.5m",
+      conclusions: [
+        { id: "c1", textKey: "c1" },
+        { id: "c2", textKey: "c2" },
+      ],
+      answer: "c1",
+      requireFairTest: true,
+      unfairTestTrap: "C2-T1",
+      traps: { c2: "C2-T2" },
+    };
+    expect(evaluateProbeOutcome(probeCfg, { wing: "narrow", weight: "light" })).toBe("r.7m");
+    expect(evaluateProbeOutcome(probeCfg, { wing: "wide", weight: "light" })).toBe("r.4m");
+    expect(isFairProbeTrial(probeCfg.baseline, { wing: "narrow", weight: "light" }, "wing").isFair).toBe(true);
+    expect(isFairProbeTrial(probeCfg.baseline, { wing: "narrow", weight: "heavy" }, "wing").isFair).toBe(false);
+    expect(isFairProbeTrial(probeCfg.baseline, { wing: "narrow" }, "wing").isFair).toBe(false);
+    expect(
+      evaluateProbe(probeCfg, {
+        trials: [{ settings: { wing: "narrow", weight: "heavy" } }],
+        selectedConclusionId: "c1",
+      })
+    ).toEqual({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [0],
+      traps: ["C2-T1"],
+    });
+    expect(
+      evaluateProbe(probeCfg, {
+        trials: [{ settings: { wing: "narrow", weight: "light" } }],
+        selectedConclusionId: "c1",
+      })
+    ).toEqual({
+      complete: true,
+      status: "correct",
+      wrongIndices: [],
+      traps: [],
+    });
+
+    const meterCfg: CompiledMeterConfig = {
+      stops: [
+        { id: "impossible", labelKey: "s.0", value: 0 },
+        { id: "possible", labelKey: "s.1", value: 50 },
+        { id: "likely", labelKey: "s.2", value: 75 },
+        { id: "certain", labelKey: "s.3", value: 100 },
+      ],
+      items: [
+        {
+          textKey: "m.1",
+          answer: "likely",
+          acceptedStops: ["possible"],
+          traps: { certain: "C3-T1" },
+        },
+      ],
+    };
+    expect(evaluateMeter(meterCfg, { 0: "possible" })).toEqual({
+      complete: true,
+      status: "correct",
+      wrongIndices: [],
+      traps: [],
+    });
+    expect(evaluateMeter(meterCfg, { 0: "certain" })).toEqual({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [0],
+      traps: ["C3-T1"],
     });
   });
 });

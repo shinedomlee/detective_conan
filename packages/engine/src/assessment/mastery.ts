@@ -146,7 +146,9 @@ export function computeUnitMastery(
   const minSpanDays = options.criteria?.minSpanDays ?? 7;
 
   const nowMs = parseIsoTimestampMs(nowIso, "computeUnitMastery");
-  const scopedEvents = scopeEventsToProfile(events, options.profileId);
+  const scopedEvents = scopeEventsToProfile(events, options.profileId).filter(
+    (ev) => ev.eventKind !== "watson_coplay" && ev.isCheckPack !== true
+  );
   const unitIds = Object.keys(curriculum.units);
   const caseRuns = summarizeCaseRuns(scopedEvents, unitIds);
   const out: Record<string, UnitMastery> = {};
@@ -267,6 +269,7 @@ export function computeTopTraps(
   const counts = new Map<string, number>();
 
   for (const ev of scopedEvents) {
+    if (ev.eventKind === "watson_coplay" || ev.isCheckPack === true) continue;
     const ts = Date.parse(ev.timestamp);
     if (!Number.isFinite(ts) || ts < minMs || ts > nowMs) continue;
     for (const trapId of ev.traps) {

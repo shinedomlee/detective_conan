@@ -365,6 +365,32 @@ export function analyzeCaseCfg(program: CaseProgramV1, file: string): Diagnostic
       }
     }
 
+    if (instr.op === "interact" && instr.component === "choose@1") {
+      const validSupportClues = instr.config["validSupportClues"];
+      const hasInlineEvidence = Array.isArray(instr.config["evidence"]);
+      if (
+        !hasInlineEvidence &&
+        Array.isArray(validSupportClues) &&
+        validSupportClues.length > 0
+      ) {
+        const guaranteedClues = mustIn[pc]!;
+        const hasAnySupport = validSupportClues.some(
+          (cid) => typeof cid === "string" && guaranteedClues.has(cid)
+        );
+        if (!hasAnySupport) {
+          diagnostics.push({
+            code: "CC-08",
+            severity: "error",
+            file,
+            line,
+            column: 1,
+            message: `Fair-play error on choose@1 '${instr.id}': none of validSupportClues [${validSupportClues.join(", ")}] is guaranteed to be revealed beforehand.`,
+            suggestion: "Reveal at least one valid supporting clue with '@clue' before this interaction or supply inline 'evidence'.",
+          });
+        }
+      }
+    }
+
     const isCantTellCheck =
       (instr.op === "checkpoint" && instr.kind === "cant_tell_yet") ||
       (instr.op === "accuse" && instr.cantTellExpected === true);

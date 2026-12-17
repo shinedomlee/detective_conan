@@ -107,7 +107,7 @@ function makeDefaultProfile(): Profile {
     avatar: "watson",
     rank: "R1",
     createdAt: new Date().toISOString(),
-    settings: { readAloud: true, textSize: "m", sessionReminderMinutes: 20 },
+    settings: { readAloud: true, textSize: "m", sessionReminderMinutes: 20, watsonCoPlay: true },
   };
 }
 
@@ -918,7 +918,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         avatar,
         rank: "R1",
         createdAt: new Date().toISOString(),
-        settings: { readAloud: true, textSize: "m", sessionReminderMinutes: 20 },
+        settings: { readAloud: true, textSize: "m", sessionReminderMinutes: 20, watsonCoPlay: true },
       };
       await storage.saveProfile(created);
       await switchProfile(created.id);

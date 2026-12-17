@@ -204,15 +204,18 @@ async function run(): Promise<void> {
     }
 
     const hdr = res.program.header;
+    const hdrKind = hdr.kind ?? "story";
+    const manifestKind = manifest.kind ?? "story";
     if (
       hdr.id !== entry.id ||
       hdr.order !== entry.order ||
       hdr.casebook !== manifest.id ||
       hdr.rank !== manifest.rank ||
-      hdr.setting !== manifest.setting
+      hdr.setting !== manifest.setting ||
+      hdrKind !== manifestKind
     ) {
       console.error(
-        `[ERROR CC-03] ${entry.file}: Case header (${hdr.id}, casebook=${hdr.casebook}, order=${hdr.order}, rank=${hdr.rank}, setting=${hdr.setting}) does not match casebook.yaml entry (${entry.id}, casebook=${manifest.id}, order=${entry.order}, rank=${manifest.rank}, setting=${manifest.setting}).`
+        `[ERROR CC-03] ${entry.file}: Case header (${hdr.id}, casebook=${hdr.casebook}, order=${hdr.order}, rank=${hdr.rank}, setting=${hdr.setting}, kind=${hdrKind}) does not match casebook.yaml entry (${entry.id}, casebook=${manifest.id}, order=${entry.order}, rank=${manifest.rank}, setting=${manifest.setting}, kind=${manifestKind}).`
       );
       failed = true;
       continue;

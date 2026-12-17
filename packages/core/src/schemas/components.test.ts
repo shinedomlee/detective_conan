@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   AccuseConfigSchema,
+  ChooseConfigSchema,
   ClassifyConfigSchema,
   CompiledAccuseConfigSchema,
   CompiledClassifyConfigSchema,
   CompiledEliminateConfigSchema,
   EliminateConfigSchema,
   GridConfigSchema,
+  LinkConfigSchema,
+  MeterConfigSchema,
+  ProbeConfigSchema,
   SegmentConfigSchema,
   SupposeConfigSchema,
   TimelineConfigSchema,
@@ -16,8 +20,11 @@ import {
 } from "./components.js";
 import {
   MasteryStatusSchema,
+  PackCatalogSchema,
   ParentPinRecordSchema,
+  PlayEventSchema,
   PlayerSettingsSchema,
+  PlaytestNoteRecordSchema,
   StorageExportBundleSchema,
   VMSnapshotSchema,
 } from "./caseProgram.js";
@@ -103,6 +110,10 @@ describe("Component Zod v4 schemas & JSON Schema export (PC-01)", () => {
       "timeline@1",
       "grid@1",
       "suppose@1",
+      "choose@1",
+      "link@1",
+      "probe@1",
+      "meter@1",
     ]);
     const classifyJson = schemas["classify@1"] as Record<string, unknown>;
     expect(classifyJson["$schema"]).toContain("2020-12");
@@ -315,5 +326,219 @@ describe("Component Zod v4 schemas & JSON Schema export (PC-01)", () => {
       meta: [],
     });
     expect(parsedBundle.success).toBe(true);
+  });
+
+  it("validates M3 component schemas (choose@1, link@1, probe@1, meter@1) and M3 telemetry types", () => {
+    // choose@1
+    expect(
+      ChooseConfigSchema.safeParse({
+        options: [
+          { id: "o1", text: "Rule A: All Tokyo passes open Gate 7" },
+          { id: "o2", text: "Rule B: Only blue tags open Gate 7" },
+        ],
+        answer: "o1",
+        evidence: [
+          { id: "e1", text: "Pass 1 (Tokyo) opened" },
+          { id: "e2", text: "Pass 2 (Osaka) stayed shut" },
+        ],
+        validSupportClues: ["e1"],
+        traps: { o2: "E1-T1" },
+        wrongClueTrap: "E1-T2",
+      }).success
+    ).toBe(true);
+    expect(
+      ChooseConfigSchema.safeParse({
+        options: [
+          { id: "o1", text: "A" },
+          { id: "o2", text: "B" },
+        ],
+        answer: "o1",
+        evidence: [{ id: "e1", text: "E1" }],
+        validSupportClues: ["missing_e"],
+      }).success
+    ).toBe(false);
+
+    // link@1
+    expect(
+      LinkConfigSchema.safeParse({
+        nodes: [
+          { id: "cause1", label: "Dry wings", group: "left" },
+          { id: "eff1", label: "Flew farther", group: "right" },
+          { id: "decoy", label: "Painted red", group: "right" },
+        ],
+        solution: [{ from: "cause1", to: "eff1", locked: true }],
+        traps: { "cause1->decoy": "E2-T1" },
+      }).success
+    ).toBe(true);
+    expect(
+      LinkConfigSchema.safeParse({
+        nodes: [
+          { id: "a", label: "A" },
+          { id: "b", label: "B" },
+        ],
+        solution: [{ from: "a", to: "b" }],
+        traps: { "a->b": "E2-T1" },
+      }).success
+    ).toBe(false);
+    expect(
+      LinkConfigSchema.safeParse({
+        nodes: [
+          { id: "a", label: "A" },
+          { id: "b", label: "B" },
+        ],
+        solution: [{ from: "a", to: "a" }],
+      }).success
+    ).toBe(false);
+
+    // probe@1
+    expect(
+      ProbeConfigSchema.safeParse({
+        targetFactor: "wing",
+        factors: [
+          {
+            id: "wing",
+            label: "Wing Fold",
+            options: [
+              { id: "wide", label: "Wide" },
+              { id: "narrow", label: "Narrow" },
+            ],
+          },
+          {
+            id: "paper",
+            label: "Paper Weight",
+            options: [
+              { id: "light", label: "Light" },
+              { id: "heavy", label: "Heavy" },
+            ],
+          },
+        ],
+        baseline: { wing: "wide", paper: "light" },
+        baselineResult: "Flew 4m",
+        outcomes: [{ when: { wing: "narrow", paper: "light" }, result: "Flew 7m" }],
+        defaultResult: "Flew 4m",
+        conclusions: [
+          { id: "c1", text: "Narrow wings flew farther." },
+          { id: "c2", text: "Heavy paper caused the win." },
+        ],
+        answer: "c1",
+        unfairTestTrap: "C2-T1",
+        traps: { c2: "C2-T2" },
+      }).success
+    ).toBe(true);
+    expect(
+      ProbeConfigSchema.safeParse({
+        targetFactor: "wing",
+        factors: [
+          { id: "wing", label: "Wing", options: [{ id: "w1", label: "W1" }, { id: "w2", label: "W2" }] },
+          { id: "tail", label: "Tail", options: [{ id: "t1", label: "T1" }, { id: "t2", label: "T2" }] },
+        ],
+        baseline: { wing: "missing", tail: "t1" },
+        baselineResult: "4m",
+        outcomes: [{ when: { badFactor: "x" }, result: "5m" }],
+        defaultResult: "4m",
+        conclusions: [
+          { id: "c1", text: "C1" },
+          { id: "c2", text: "C2" },
+        ],
+        answer: "c1",
+      }).success
+    ).toBe(false);
+
+    // meter@1
+    expect(
+      MeterConfigSchema.safeParse({
+        stops: [
+          { id: "impossible", label: "Impossible", value: 0 },
+          { id: "possible", label: "Possible", value: 40 },
+          { id: "likely", label: "Likely", value: 75 },
+          { id: "certain", label: "Certain", value: 100 },
+        ],
+        items: [
+          {
+            text: "A red token is drawn from a bag of 9 red and 1 blue.",
+            answer: "likely",
+            acceptedStops: ["possible"],
+            traps: { certain: "C3-T1" },
+          },
+        ],
+      }).success
+    ).toBe(true);
+    expect(
+      MeterConfigSchema.safeParse({
+        stops: [
+          { id: "s1", label: "Low", value: 50 },
+          { id: "s2", label: "Mid", value: 50 },
+          { id: "s3", label: "High", value: 100 },
+        ],
+        items: [{ text: "Q", answer: "s1" }],
+      }).success
+    ).toBe(false);
+    expect(
+      MeterConfigSchema.safeParse({
+        stops: [
+          { id: "impossible", label: "Impossible", value: 0 },
+          { id: "possible", label: "Possible", value: 50 },
+          { id: "certain", label: "Certain", value: 100 },
+        ],
+        items: [
+          {
+            text: "Q",
+            answer: "possible",
+            acceptedStops: ["certain"],
+            traps: { certain: "C3-T1" },
+          },
+        ],
+      }).success
+    ).toBe(false);
+
+    // M3 telemetry / catalog / notes schemas
+    expect(PlayerSettingsSchema.parse({}).watsonCoPlay).toBe(true);
+    expect(
+      PlayEventSchema.safeParse({
+        eventId: "ev-m3",
+        profileId: "chris",
+        caseId: "CHK-01",
+        caseVersion: "1.0.0",
+        setting: "airport",
+        stepId: "step1",
+        pc: 3,
+        assesses: ["E1.R1.a"],
+        traps: [],
+        status: "correct",
+        hintsUsed: 0,
+        attempts: 1,
+        durationMs: 1200,
+        timestamp: "2026-12-17T10:00:00.000Z",
+        eventKind: "watson_coplay",
+        watsonRating: "clear",
+        isCheckPack: true,
+      }).success
+    ).toBe(true);
+    expect(
+      PackCatalogSchema.safeParse({
+        formatVersion: "0.1",
+        packs: [
+          {
+            packId: "cb1-airport",
+            title: "Casebook 1",
+            rank: "R1",
+            setting: "airport",
+            manifestUrl: "packs/cb1-airport/pack.json",
+            baseUrl: "packs/cb1-airport",
+            caseCount: 8,
+          },
+        ],
+      }).success
+    ).toBe(true);
+    expect(
+      PlaytestNoteRecordSchema.safeParse({
+        id: "note-1",
+        profileId: "chris",
+        caseId: "CB1-01",
+        caseVersion: "1.0.0",
+        note: "Paused on item 3 before spotting 'must have'.",
+        createdAt: "2026-12-17T10:00:00.000Z",
+      }).success
+    ).toBe(true);
   });
 });

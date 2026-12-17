@@ -367,7 +367,20 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
     }
   }
 
-const DEMO_SUPPORTED_COMPONENTS = new Set(["classify@1", "venn@1", "segment@1", "timeline@1"]);
+  const DEMO_SUPPORTED_COMPONENTS = new Set([
+    "classify@1",
+    "venn@1",
+    "segment@1",
+    "timeline@1",
+    "link@1",
+    "meter@1",
+  ]);
+
+  function getDemoArrayField(componentId: string): string {
+    if (componentId === "timeline@1") return "events";
+    if (componentId === "link@1") return "solution";
+    return "items";
+  }
 
   // Resolve @demo forward links and mark locked item indices
   const demoTargets = new Map<BodyNodeAst, { interactId: string; demoItemIndex: number }>();
@@ -396,10 +409,7 @@ const DEMO_SUPPORTED_COMPONENTS = new Set(["classify@1", "venn@1", "segment@1", 
       });
       continue;
     }
-    const rawItems =
-      targetCompId === "timeline@1"
-        ? target.node.rawConfig["events"]
-        : target.node.rawConfig["items"];
+    const rawItems = target.node.rawConfig[getDemoArrayField(targetCompId)];
     if (!Array.isArray(rawItems) || node.itemNumber > rawItems.length) {
       diagnostics.push({
         code: "CC-03",
@@ -425,6 +435,16 @@ const DEMO_SUPPORTED_COMPONENTS = new Set(["classify@1", "venn@1", "segment@1", 
     }
     target.demoLockedIndices.add(itemIdx);
     demoTargets.set(node, { interactId: node.interactId, demoItemIndex: itemIdx });
+    if (target.demoLockedIndices.size >= rawItems.length) {
+      diagnostics.push({
+        code: "CC-02",
+        severity: "error",
+        file,
+        line: node.span.line,
+        column: node.span.column,
+        message: `@demo locks every item in '${node.interactId}', leaving no unlocked items for Play.`,
+      });
+    }
   }
 
   // Validate 6-beat arc ordering (CC-04)
@@ -445,17 +465,30 @@ const DEMO_SUPPORTED_COMPONENTS = new Set(["classify@1", "venn@1", "segment@1", 
     lastBeatRank = idx;
     seenBeats.add(scene.beat);
   }
-  for (const reqBeat of CANONICAL_BEATS) {
-    if (!seenBeats.has(reqBeat)) {
+  if (fm.kind === "check") {
+    if (!seenBeats.has("try") && !seenBeats.has("prove")) {
       diagnostics.push({
         code: "CC-04",
         severity: "error",
         file,
         line: 1,
         column: 1,
-        message: `Missing required beat '${reqBeat}' in Casefile.`,
-        suggestion: `Add a scene heading with '{beat: ${reqBeat}}'.`,
+        message: "Check-pack Casefile must contain at least one scene with '{beat: try}' or '{beat: prove}'.",
       });
+    }
+  } else {
+    for (const reqBeat of CANONICAL_BEATS) {
+      if (!seenBeats.has(reqBeat)) {
+        diagnostics.push({
+          code: "CC-04",
+          severity: "error",
+          file,
+          line: 1,
+          column: 1,
+          message: `Missing required beat '${reqBeat}' in Casefile.`,
+          suggestion: `Add a scene heading with '{beat: ${reqBeat}}'.`,
+        });
+      }
     }
   }
 
@@ -652,7 +685,7 @@ const DEMO_SUPPORTED_COMPONENTS = new Set(["classify@1", "venn@1", "segment@1", 
     delete configCandidate["hints"];
 
     if (demoLockedIndices.size > 0) {
-      const arrayField = componentId === "timeline@1" ? "events" : "items";
+      const arrayField = getDemoArrayField(componentId);
       if (Array.isArray(configCandidate[arrayField])) {
         configCandidate[arrayField] = configCandidate[arrayField].map((item, idx) => {
           if (demoLockedIndices.has(idx) && item && typeof item === "object") {
@@ -748,14 +781,18 @@ const DEMO_SUPPORTED_COMPONENTS = new Set(["classify@1", "venn@1", "segment@1", 
       componentId === "segment@1" ||
       componentId === "timeline@1" ||
       componentId === "grid@1" ||
-      componentId === "suppose@1"
+      componentId === "suppose@1" ||
+      componentId === "choose@1" ||
+      componentId === "link@1" ||
+      componentId === "probe@1" ||
+      componentId === "meter@1"
     ) {
       const reachableTraps = new Set<string>();
       const caseTrapHandlers = new Set(
         node.outcomes.filter((b) => b.kind === "trap" && b.trapTag).map((b) => b.trapTag as string)
       );
 
-      const validateTrapRef = (resolvedTrap: string, label: string): void => {
+      const validateTrapRef = (resolvedTrap: string, label: string, markReachable = true): void => {
         const trapDef = findUnitTrap(registries.curriculum, resolvedTrap);
         if (!trapDef) {
           diagnostics.push({
@@ -768,7 +805,7 @@ const DEMO_SUPPORTED_COMPONENTS = new Set(["classify@1", "venn@1", "segment@1", 
           });
           return;
         }
-        if (!caseTrapHandlers.has(resolvedTrap) && !trapDef.defaultFeedback) {
+        if (markReachable && !caseTrapHandlers.has(resolvedTrap) && !trapDef.defaultFeedback) {
           diagnostics.push({
             code: "CC-05",
             severity: "error",
@@ -778,13 +815,57 @@ const DEMO_SUPPORTED_COMPONENTS = new Set(["classify@1", "venn@1", "segment@1", 
             message: `Trap '${resolvedTrap}' has neither a case '@on trap' line nor registry defaultFeedback.`,
           });
         }
-        reachableTraps.add(resolvedTrap);
+        if (markReachable) {
+          reachableTraps.add(resolvedTrap);
+        }
       };
 
-      if (componentId === "grid@1" || componentId === "suppose@1") {
+      if (
+        componentId === "grid@1" ||
+        componentId === "suppose@1" ||
+        componentId === "choose@1" ||
+        componentId === "link@1" ||
+        componentId === "probe@1"
+      ) {
         const traps = (validatedConfig["traps"] as Record<string, string> | undefined) ?? {};
         for (const trapId of Object.values(traps)) {
           validateTrapRef(trapId, "traps");
+        }
+        if (componentId === "choose@1") {
+          const validSupportClues = validatedConfig["validSupportClues"] as string[] | undefined;
+          const wrongClueTrap = validatedConfig["wrongClueTrap"];
+          if (typeof wrongClueTrap === "string") {
+            validateTrapRef(
+              wrongClueTrap,
+              "wrongClueTrap",
+              Array.isArray(validSupportClues) && validSupportClues.length > 0
+            );
+          }
+          const hasInlineEvidence = Array.isArray(validatedConfig["evidence"]);
+          if (validSupportClues && !hasInlineEvidence) {
+            for (const clueId of validSupportClues) {
+              if (!clueMap[clueId]) {
+                diagnostics.push({
+                  code: "CC-03",
+                  severity: "error",
+                  file,
+                  line: node.span.line,
+                  column: node.span.column,
+                  message: `choose@1 '${id}' validSupportClues references unknown clue '${clueId}'.`,
+                });
+              }
+            }
+          }
+        }
+        if (componentId === "probe@1") {
+          const unfairTestTrap = validatedConfig["unfairTestTrap"];
+          if (typeof unfairTestTrap === "string") {
+            validateTrapRef(
+              unfairTestTrap,
+              "unfairTestTrap",
+              validatedConfig["requireFairTest"] !== false
+            );
+          }
         }
       } else {
         const arrayField = componentId === "timeline@1" ? "events" : "items";
@@ -792,9 +873,8 @@ const DEMO_SUPPORTED_COMPONENTS = new Set(["classify@1", "venn@1", "segment@1", 
           (validatedConfig[arrayField] as Array<{ locked?: boolean; traps?: Record<string, string> }>) ??
           [];
         entries.forEach((item, itemIdx) => {
-          if (item.locked) return;
           for (const trapId of Object.values(item.traps ?? {})) {
-            validateTrapRef(trapId, `item ${itemIdx + 1}`);
+            validateTrapRef(trapId, `item ${itemIdx + 1}`, !item.locked);
           }
         });
       }

@@ -116,10 +116,10 @@ function collectUniqueIds(
   return seen;
 }
 
-function validateTrapsForAnswer(
+function validateTrapsAgainstAccepted(
   traps: Record<string, string> | undefined,
   validOptions: ReadonlySet<string>,
-  correctAnswer: string,
+  acceptedOptions: ReadonlySet<string>,
   pathPrefix: Array<string | number>,
   itemLabel: string,
   ctx: z.RefinementCtx
@@ -133,11 +133,11 @@ function validateTrapsForAnswer(
         message: `${itemLabel} trap key '${picked}' is not a valid option`,
       });
     }
-    if (picked === correctAnswer) {
+    if (acceptedOptions.has(picked)) {
       ctx.addIssue({
         code: "custom",
         path: [...pathPrefix, "traps", picked],
-        message: `${itemLabel} cannot define a trap on its correct answer '${picked}'`,
+        message: `${itemLabel} cannot define a trap on an accepted answer '${picked}'`,
       });
     }
     if (!trapId) {
@@ -148,6 +148,24 @@ function validateTrapsForAnswer(
       });
     }
   }
+}
+
+function validateTrapsForAnswer(
+  traps: Record<string, string> | undefined,
+  validOptions: ReadonlySet<string>,
+  correctAnswer: string,
+  pathPrefix: Array<string | number>,
+  itemLabel: string,
+  ctx: z.RefinementCtx
+): void {
+  validateTrapsAgainstAccepted(
+    traps,
+    validOptions,
+    new Set([correctAnswer]),
+    pathPrefix,
+    itemLabel,
+    ctx
+  );
 }
 
 export const VennCircleSchema = z.strictObject({
@@ -435,6 +453,303 @@ export const AccuseConfigSchema = z
 
 export type AccuseConfig = z.output<typeof AccuseConfigSchema>;
 
+export const ChooseOptionSchema = z.strictObject({
+  id: z.string().min(1),
+  text: z.string().min(1),
+});
+
+export const ChooseEvidenceSchema = z.strictObject({
+  id: z.string().min(1),
+  text: z.string().min(1),
+});
+
+export const ChooseConfigSchema = z
+  .strictObject({
+    prompt: z.string().min(1).optional(),
+    options: z.array(ChooseOptionSchema).min(2),
+    answer: z.string().min(1),
+    evidence: z.array(ChooseEvidenceSchema).min(1).optional(),
+    validSupportClues: z.array(z.string().min(1)).optional(),
+    traps: z.record(z.string(), z.string()).optional(),
+    wrongClueTrap: z.string().min(1).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const optionIds = collectUniqueIds(data.options, ["options"], "choose option", ctx);
+    if (!optionIds.has(data.answer)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["answer"],
+        message: `Choose answer '${data.answer}' does not match any option id`,
+      });
+    }
+    if (data.evidence) {
+      const evidenceIds = collectUniqueIds(data.evidence, ["evidence"], "choose evidence", ctx);
+      for (const [idx, clueId] of (data.validSupportClues ?? []).entries()) {
+        if (!evidenceIds.has(clueId)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["validSupportClues", idx],
+            message: `validSupportClues entry '${clueId}' does not match any declared evidence id`,
+          });
+        }
+      }
+    }
+    validateTrapsForAnswer(data.traps, optionIds, data.answer, [], "Choose", ctx);
+  });
+
+export type ChooseConfig = z.output<typeof ChooseConfigSchema>;
+
+export const LinkNodeSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  group: z.enum(["left", "right", "any"]).default("any"),
+});
+
+export const LinkEdgeSchema = z.strictObject({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  label: z.string().min(1).optional(),
+  locked: z.boolean().optional(),
+});
+
+export const LinkConfigSchema = z
+  .strictObject({
+    prompt: z.string().min(1).optional(),
+    nodes: z.array(LinkNodeSchema).min(2),
+    solution: z.array(LinkEdgeSchema).min(1),
+    traps: z.record(z.string(), z.string()).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const nodeIds = collectUniqueIds(data.nodes, ["nodes"], "link node", ctx);
+    const solutionKeys = new Set<string>();
+    data.solution.forEach((edge, idx) => {
+      if (!nodeIds.has(edge.from) || !nodeIds.has(edge.to)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["solution", idx],
+          message: `Link solution edge '${edge.from}->${edge.to}' references an unknown node`,
+        });
+      }
+      if (edge.from === edge.to) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["solution", idx],
+          message: `Link solution edge '${edge.from}->${edge.to}' cannot self-loop`,
+        });
+      }
+      const key = `${edge.from}->${edge.to}`;
+      if (solutionKeys.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["solution", idx],
+          message: `Duplicate link solution edge '${key}'`,
+        });
+      }
+      solutionKeys.add(key);
+    });
+
+    for (const [edgeKey, trapId] of Object.entries(data.traps ?? {})) {
+      const parts = edgeKey.split("->");
+      const from = parts[0];
+      const to = parts[1];
+      if (
+        parts.length !== 2 ||
+        !from ||
+        !to ||
+        !nodeIds.has(from) ||
+        !nodeIds.has(to) ||
+        from === to
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["traps", edgeKey],
+          message: `Link trap key '${edgeKey}' must be '<from>-><to>' with distinct declared nodes`,
+        });
+      } else if (solutionKeys.has(edgeKey)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["traps", edgeKey],
+          message: `Link trap key '${edgeKey}' cannot target a solution edge`,
+        });
+      } else if (!trapId) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["traps", edgeKey],
+          message: `Link trap tag for '${edgeKey}' cannot be empty`,
+        });
+      }
+    }
+  });
+
+export type LinkConfig = z.output<typeof LinkConfigSchema>;
+
+export const ProbeFactorOptionSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string().min(1),
+});
+
+export const ProbeFactorSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  options: z.array(ProbeFactorOptionSchema).min(2),
+});
+
+export const ProbeOutcomeRuleSchema = z.strictObject({
+  when: z.record(z.string(), z.string()),
+  result: z.string().min(1),
+});
+
+export const ProbeConclusionSchema = z.strictObject({
+  id: z.string().min(1),
+  text: z.string().min(1),
+});
+
+export const ProbeConfigSchema = z
+  .strictObject({
+    prompt: z.string().min(1).optional(),
+    targetFactor: z.string().min(1),
+    factors: z.array(ProbeFactorSchema).min(2).max(4),
+    baseline: z.record(z.string(), z.string()),
+    baselineResult: z.string().min(1),
+    outcomes: z.array(ProbeOutcomeRuleSchema).min(1),
+    defaultResult: z.string().min(1),
+    conclusions: z.array(ProbeConclusionSchema).min(2),
+    answer: z.string().min(1),
+    requireFairTest: z.boolean().default(true),
+    unfairTestTrap: z.string().min(1).optional(),
+    traps: z.record(z.string(), z.string()).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const factorIds = collectUniqueIds(data.factors, ["factors"], "probe factor", ctx);
+    const factorOptions = new Map<string, Set<string>>();
+    data.factors.forEach((factor, idx) => {
+      factorOptions.set(
+        factor.id,
+        collectUniqueIds(factor.options, ["factors", idx, "options"], "probe factor option", ctx)
+      );
+    });
+
+    if (!factorIds.has(data.targetFactor)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["targetFactor"],
+        message: `Probe targetFactor '${data.targetFactor}' is not a declared factor`,
+      });
+    }
+
+    for (const fId of factorIds) {
+      const optId = data.baseline[fId];
+      if (!optId || !factorOptions.get(fId)?.has(optId)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["baseline", fId],
+          message: `Probe baseline for factor '${fId}' must select a valid option`,
+        });
+      }
+    }
+    for (const fKey of Object.keys(data.baseline)) {
+      if (!factorIds.has(fKey)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["baseline", fKey],
+          message: `Probe baseline references unknown factor '${fKey}'`,
+        });
+      }
+    }
+
+    data.outcomes.forEach((rule, idx) => {
+      const entries = Object.entries(rule.when);
+      if (entries.length === 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["outcomes", idx, "when"],
+          message: `Probe outcome rule ${idx + 1} 'when' cannot be empty`,
+        });
+      }
+      for (const [fId, optId] of entries) {
+        if (!factorIds.has(fId) || !factorOptions.get(fId)?.has(optId)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["outcomes", idx, "when", fId],
+            message: `Probe outcome rule ${idx + 1} references invalid (${fId}=${optId})`,
+          });
+        }
+      }
+    });
+
+    const conclusionIds = collectUniqueIds(data.conclusions, ["conclusions"], "probe conclusion", ctx);
+    if (!conclusionIds.has(data.answer)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["answer"],
+        message: `Probe answer '${data.answer}' does not match any conclusion id`,
+      });
+    }
+    validateTrapsForAnswer(data.traps, conclusionIds, data.answer, [], "Probe", ctx);
+  });
+
+export type ProbeConfig = z.output<typeof ProbeConfigSchema>;
+
+export const MeterStopSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  value: z.number().min(0).max(100),
+});
+
+export const MeterItemSchema = z.strictObject({
+  text: z.string().min(1),
+  answer: z.string().min(1),
+  acceptedStops: z.array(z.string().min(1)).optional(),
+  locked: z.boolean().optional(),
+  traps: z.record(z.string(), z.string()).optional(),
+});
+
+export const MeterConfigSchema = z
+  .strictObject({
+    prompt: z.string().min(1).optional(),
+    stops: z.array(MeterStopSchema).min(3).max(7),
+    items: z.array(MeterItemSchema).min(1),
+  })
+  .superRefine((data, ctx) => {
+    const stopIds = collectUniqueIds(data.stops, ["stops"], "meter stop", ctx);
+    for (let idx = 1; idx < data.stops.length; idx++) {
+      const prev = data.stops[idx - 1];
+      const cur = data.stops[idx];
+      if (prev && cur && !(prev.value < cur.value)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["stops", idx, "value"],
+          message: `Meter stop '${cur.id}' value (${cur.value}) must be strictly greater than previous (${prev.value})`,
+        });
+      }
+    }
+
+    data.items.forEach((item, idx) => {
+      if (!stopIds.has(item.answer)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["items", idx, "answer"],
+          message: `Meter item ${idx + 1} answer '${item.answer}' does not match any stop id`,
+        });
+      }
+      const accepted = new Set([item.answer]);
+      for (const [aIdx, stopId] of (item.acceptedStops ?? []).entries()) {
+        if (!stopIds.has(stopId)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["items", idx, "acceptedStops", aIdx],
+            message: `Meter item ${idx + 1} acceptedStops '${stopId}' does not match any stop id`,
+          });
+        } else {
+          accepted.add(stopId);
+        }
+      }
+      validateTrapsAgainstAccepted(item.traps, stopIds, accepted, ["items", idx], `Meter item ${idx + 1}`, ctx);
+    });
+  });
+
+export type MeterConfig = z.output<typeof MeterConfigSchema>;
+
 export const CompiledClassifyBinSchema = z.strictObject({
   id: z.string().min(1),
   labelKey: z.string().min(1),
@@ -557,6 +872,106 @@ export const CompiledSupposeConfigSchema = z.strictObject({
 });
 export type CompiledSupposeConfig = z.output<typeof CompiledSupposeConfigSchema>;
 
+export const CompiledChooseOptionSchema = z.strictObject({
+  id: z.string().min(1),
+  textKey: z.string().min(1),
+});
+
+export const CompiledChooseEvidenceSchema = z.strictObject({
+  id: z.string().min(1),
+  textKey: z.string().min(1),
+});
+
+export const CompiledChooseConfigSchema = z.strictObject({
+  promptKey: z.string().min(1).optional(),
+  options: z.array(CompiledChooseOptionSchema).min(2),
+  answer: z.string().min(1),
+  evidence: z.array(CompiledChooseEvidenceSchema).min(1).optional(),
+  validSupportClues: z.array(z.string().min(1)).optional(),
+  traps: z.record(z.string(), z.string()).optional(),
+  wrongClueTrap: z.string().min(1).optional(),
+});
+export type CompiledChooseConfig = z.output<typeof CompiledChooseConfigSchema>;
+
+export const CompiledLinkNodeSchema = z.strictObject({
+  id: z.string().min(1),
+  labelKey: z.string().min(1),
+  group: z.enum(["left", "right", "any"]).default("any"),
+});
+
+export const CompiledLinkEdgeSchema = z.strictObject({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  labelKey: z.string().min(1).optional(),
+  locked: z.boolean().optional(),
+});
+
+export const CompiledLinkConfigSchema = z.strictObject({
+  promptKey: z.string().min(1).optional(),
+  nodes: z.array(CompiledLinkNodeSchema).min(2),
+  solution: z.array(CompiledLinkEdgeSchema).min(1),
+  traps: z.record(z.string(), z.string()).optional(),
+});
+export type CompiledLinkConfig = z.output<typeof CompiledLinkConfigSchema>;
+
+export const CompiledProbeFactorOptionSchema = z.strictObject({
+  id: z.string().min(1),
+  labelKey: z.string().min(1),
+});
+
+export const CompiledProbeFactorSchema = z.strictObject({
+  id: z.string().min(1),
+  labelKey: z.string().min(1),
+  options: z.array(CompiledProbeFactorOptionSchema).min(2),
+});
+
+export const CompiledProbeOutcomeRuleSchema = z.strictObject({
+  when: z.record(z.string(), z.string()),
+  resultKey: z.string().min(1),
+});
+
+export const CompiledProbeConclusionSchema = z.strictObject({
+  id: z.string().min(1),
+  textKey: z.string().min(1),
+});
+
+export const CompiledProbeConfigSchema = z.strictObject({
+  promptKey: z.string().min(1).optional(),
+  targetFactor: z.string().min(1),
+  factors: z.array(CompiledProbeFactorSchema).min(2).max(4),
+  baseline: z.record(z.string(), z.string()),
+  baselineResultKey: z.string().min(1),
+  outcomes: z.array(CompiledProbeOutcomeRuleSchema).min(1),
+  defaultResultKey: z.string().min(1),
+  conclusions: z.array(CompiledProbeConclusionSchema).min(2),
+  answer: z.string().min(1),
+  requireFairTest: z.boolean().default(true),
+  unfairTestTrap: z.string().min(1).optional(),
+  traps: z.record(z.string(), z.string()).optional(),
+});
+export type CompiledProbeConfig = z.output<typeof CompiledProbeConfigSchema>;
+
+export const CompiledMeterStopSchema = z.strictObject({
+  id: z.string().min(1),
+  labelKey: z.string().min(1),
+  value: z.number().min(0).max(100),
+});
+
+export const CompiledMeterItemSchema = z.strictObject({
+  textKey: z.string().min(1),
+  answer: z.string().min(1),
+  acceptedStops: z.array(z.string().min(1)).optional(),
+  locked: z.boolean().optional(),
+  traps: z.record(z.string(), z.string()).optional(),
+});
+
+export const CompiledMeterConfigSchema = z.strictObject({
+  promptKey: z.string().min(1).optional(),
+  stops: z.array(CompiledMeterStopSchema).min(3).max(7),
+  items: z.array(CompiledMeterItemSchema).min(1),
+});
+export type CompiledMeterConfig = z.output<typeof CompiledMeterConfigSchema>;
+
 export const COMPONENT_SCHEMAS = {
   "classify@1": ClassifyConfigSchema,
   "eliminate@1": EliminateConfigSchema,
@@ -566,6 +981,10 @@ export const COMPONENT_SCHEMAS = {
   "timeline@1": TimelineConfigSchema,
   "grid@1": GridConfigSchema,
   "suppose@1": SupposeConfigSchema,
+  "choose@1": ChooseConfigSchema,
+  "link@1": LinkConfigSchema,
+  "probe@1": ProbeConfigSchema,
+  "meter@1": MeterConfigSchema,
 } as const satisfies Record<string, z.ZodType>;
 
 export type ComponentId = keyof typeof COMPONENT_SCHEMAS;

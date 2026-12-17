@@ -459,6 +459,7 @@ export function emitCaseProgram(
       minutes: fm.minutes,
       language: fm.language,
       languageBound: fm.languageBound ?? fm.units.includes("F3"),
+      ...(fm.kind === "check" ? { kind: "check" as const } : {}),
     },
     requires: {
       engine: "^0.1.0",
@@ -628,6 +629,114 @@ function extractConfigStrings(
       ...(config["traps"] !== undefined ? { traps: { ...(config["traps"] as Record<string, string>) } } : {}),
     };
   }
+  if (componentId === "choose@1") {
+    const options = (config["options"] as Array<{ id: string; text: string }>) ?? [];
+    const evidence = config["evidence"] as Array<{ id: string; text: string }> | undefined;
+    const validSupportClues = config["validSupportClues"] as string[] | undefined;
+    return {
+      ...(typeof config["prompt"] === "string" ? { promptKey: addString(beat, config["prompt"]) } : {}),
+      options: options.map((opt) => ({
+        id: opt.id,
+        textKey: addString(beat, opt.text),
+      })),
+      answer: config["answer"],
+      ...(Array.isArray(evidence)
+        ? {
+            evidence: evidence.map((ev) => ({
+              id: ev.id,
+              textKey: addString(beat, ev.text),
+            })),
+          }
+        : {}),
+      ...(Array.isArray(validSupportClues) ? { validSupportClues: [...validSupportClues] } : {}),
+      ...(config["traps"] !== undefined ? { traps: { ...(config["traps"] as Record<string, string>) } } : {}),
+      ...(typeof config["wrongClueTrap"] === "string" ? { wrongClueTrap: config["wrongClueTrap"] } : {}),
+    };
+  }
+  if (componentId === "link@1") {
+    const nodes = (config["nodes"] as Array<{ id: string; label: string; group?: string }>) ?? [];
+    const solution =
+      (config["solution"] as Array<{ from: string; to: string; label?: string; locked?: boolean }>) ?? [];
+    return {
+      ...(typeof config["prompt"] === "string" ? { promptKey: addString(beat, config["prompt"]) } : {}),
+      nodes: nodes.map((nd) => ({
+        id: nd.id,
+        labelKey: addString(beat, nd.label),
+        group: nd.group ?? "any",
+      })),
+      solution: solution.map((edge) => ({
+        from: edge.from,
+        to: edge.to,
+        ...(typeof edge.label === "string" ? { labelKey: addString(beat, edge.label) } : {}),
+        ...(edge.locked ? { locked: true } : {}),
+      })),
+      ...(config["traps"] !== undefined ? { traps: { ...(config["traps"] as Record<string, string>) } } : {}),
+    };
+  }
+  if (componentId === "probe@1") {
+    const factors =
+      (config["factors"] as Array<{
+        id: string;
+        label: string;
+        options: Array<{ id: string; label: string }>;
+      }>) ?? [];
+    const outcomes =
+      (config["outcomes"] as Array<{ when: Record<string, string>; result: string }>) ?? [];
+    const conclusions = (config["conclusions"] as Array<{ id: string; text: string }>) ?? [];
+    return {
+      ...(typeof config["prompt"] === "string" ? { promptKey: addString(beat, config["prompt"]) } : {}),
+      targetFactor: config["targetFactor"],
+      factors: factors.map((f) => ({
+        id: f.id,
+        labelKey: addString(beat, f.label),
+        options: f.options.map((opt) => ({
+          id: opt.id,
+          labelKey: addString(beat, opt.label),
+        })),
+      })),
+      baseline: { ...((config["baseline"] as Record<string, string>) ?? {}) },
+      baselineResultKey: addString(beat, String(config["baselineResult"] ?? "")),
+      outcomes: outcomes.map((rule) => ({
+        when: { ...rule.when },
+        resultKey: addString(beat, rule.result),
+      })),
+      defaultResultKey: addString(beat, String(config["defaultResult"] ?? "")),
+      conclusions: conclusions.map((c) => ({
+        id: c.id,
+        textKey: addString(beat, c.text),
+      })),
+      answer: config["answer"],
+      requireFairTest: config["requireFairTest"] !== false,
+      ...(typeof config["unfairTestTrap"] === "string" ? { unfairTestTrap: config["unfairTestTrap"] } : {}),
+      ...(config["traps"] !== undefined ? { traps: { ...(config["traps"] as Record<string, string>) } } : {}),
+    };
+  }
+  if (componentId === "meter@1") {
+    const stops = (config["stops"] as Array<{ id: string; label: string; value: number }>) ?? [];
+    const items =
+      (config["items"] as Array<{
+        text: string;
+        answer: string;
+        acceptedStops?: string[];
+        locked?: boolean;
+        traps?: Record<string, string>;
+      }>) ?? [];
+    return {
+      ...(typeof config["prompt"] === "string" ? { promptKey: addString(beat, config["prompt"]) } : {}),
+      stops: stops.map((s) => ({
+        id: s.id,
+        labelKey: addString(beat, s.label),
+        value: s.value,
+      })),
+      items: items.map((it) => ({
+        textKey: addString(beat, it.text),
+        answer: it.answer,
+        ...(Array.isArray(it.acceptedStops) ? { acceptedStops: [...it.acceptedStops] } : {}),
+        ...(it.locked ? { locked: true } : {}),
+        ...(it.traps !== undefined ? { traps: { ...it.traps } } : {}),
+      })),
+    };
+  }
   return { ...config };
 }
 
@@ -643,9 +752,21 @@ function collectFallbackTraps(
     if (defFeedback) out.set(trapId, defFeedback);
   };
 
-  if (componentId === "grid@1" || componentId === "suppose@1") {
+  if (
+    componentId === "grid@1" ||
+    componentId === "suppose@1" ||
+    componentId === "choose@1" ||
+    componentId === "link@1" ||
+    componentId === "probe@1"
+  ) {
     const traps = (config["traps"] as Record<string, string> | undefined) ?? {};
     for (const trapId of Object.values(traps)) registerTrap(trapId);
+    if (componentId === "choose@1" && typeof config["wrongClueTrap"] === "string") {
+      registerTrap(config["wrongClueTrap"]);
+    }
+    if (componentId === "probe@1" && typeof config["unfairTestTrap"] === "string") {
+      registerTrap(config["unfairTestTrap"]);
+    }
     return;
   }
 
@@ -653,7 +774,8 @@ function collectFallbackTraps(
     componentId === "classify@1" ||
     componentId === "venn@1" ||
     componentId === "segment@1" ||
-    componentId === "timeline@1"
+    componentId === "timeline@1" ||
+    componentId === "meter@1"
   ) {
     const field = componentId === "timeline@1" ? "events" : "items";
     const items = (config[field] as Array<{ locked?: boolean; traps?: Record<string, string> }>) ?? [];

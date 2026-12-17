@@ -83,5 +83,126 @@ describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
     expect(runBotPlaythrough(load("cb1-05-late-snack-trolley.case.json"), { type: "trigger_trap", trapId: "D3-T1" }).events.some((e) => e.traps.includes("D3-T1"))).toBe(true);
     expect(runBotPlaythrough(load("cb1-07-three-witnesses.case.json"), { type: "trigger_trap", trapId: "D5-T1" }).events.some((e) => e.traps.includes("D5-T1"))).toBe(true);
   });
+
+  it("solves and triggers traps across M3 components (choose@1, link@1, probe@1, meter@1)", () => {
+    const base = loadCase1Program();
+    const m3Program: CaseProgramV1 = {
+      ...base,
+      header: { ...base.header, id: "SYNTH-M3" },
+      requires: { ...base.requires, components: { choose: 1, link: 1, probe: 1, meter: 1 } },
+      program: [
+        {
+          op: "interact",
+          id: "c1",
+          component: "choose@1",
+          assesses: ["E1.R1.a"],
+          mode: "play",
+          config: {
+            options: [{ id: "o1", textKey: "s.o1" }, { id: "o2", textKey: "s.o2" }],
+            answer: "o1",
+            evidence: [{ id: "e1", textKey: "s.e1" }, { id: "e2", textKey: "s.e2" }],
+            validSupportClues: ["e1"],
+            traps: { o2: "E1-T1" },
+            wrongClueTrap: "E1-T2",
+          },
+          hints: ["s.h1", "s.h2", "@worked-item"],
+          outcomes: { correct: "L_link", else: "L_c1_retry" },
+        },
+        { op: "goto", to: "L_link" },
+        {
+          op: "interact",
+          id: "l1",
+          component: "link@1",
+          assesses: ["E2.R1.a"],
+          mode: "play",
+          config: {
+            nodes: [
+              { id: "a", labelKey: "s.a", group: "left" },
+              { id: "b", labelKey: "s.b", group: "right" },
+              { id: "c", labelKey: "s.c", group: "right" },
+            ],
+            solution: [{ from: "a", to: "b" }],
+            traps: { "a->c": "E2-T1" },
+          },
+          hints: ["s.h1", "s.h2", "@worked-item"],
+          outcomes: { correct: "L_probe", else: "L_l1_retry" },
+        },
+        {
+          op: "interact",
+          id: "p1",
+          component: "probe@1",
+          assesses: ["C2.R1.a"],
+          mode: "play",
+          config: {
+            targetFactor: "wing",
+            factors: [
+              { id: "wing", labelKey: "s.w", options: [{ id: "wide", labelKey: "s.w1" }, { id: "narrow", labelKey: "s.w2" }] },
+              { id: "weight", labelKey: "s.wt", options: [{ id: "light", labelKey: "s.wt1" }, { id: "heavy", labelKey: "s.wt2" }] },
+            ],
+            baseline: { wing: "wide", weight: "light" },
+            baselineResultKey: "s.r0",
+            outcomes: [{ when: { wing: "narrow", weight: "light" }, resultKey: "s.r1" }],
+            defaultResultKey: "s.r0",
+            conclusions: [{ id: "c1", textKey: "s.c1" }, { id: "c2", textKey: "s.c2" }],
+            answer: "c1",
+            requireFairTest: true,
+            unfairTestTrap: "C2-T1",
+            traps: { c2: "C2-T2" },
+          },
+          hints: ["s.h1", "s.h2", "@worked-item"],
+          outcomes: { correct: "L_meter", else: "L_p1_retry" },
+        },
+        {
+          op: "interact",
+          id: "m1",
+          component: "meter@1",
+          assesses: ["C3.R1.a"],
+          mode: "play",
+          config: {
+            stops: [
+              { id: "impossible", labelKey: "s.st0", value: 0 },
+              { id: "possible", labelKey: "s.st1", value: 50 },
+              { id: "certain", labelKey: "s.st2", value: 100 },
+            ],
+            items: [{ textKey: "s.m1", answer: "possible", traps: { certain: "C3-T1" } }],
+          },
+          hints: ["s.h1", "s.h2", "@worked-item"],
+          outcomes: { correct: "L_end", else: "L_m1_retry" },
+        },
+        { op: "end" },
+      ],
+      labels: {
+        L_c1_retry: 0,
+        L_link: 2,
+        L_l1_retry: 2,
+        L_probe: 3,
+        L_p1_retry: 3,
+        L_meter: 4,
+        L_m1_retry: 4,
+        L_end: 5,
+      },
+      entry: 0,
+      sourceMap: {
+        "0": { file: "m3.case.md", line: 10, beat: "try" },
+        "2": { file: "m3.case.md", line: 20, beat: "try" },
+        "3": { file: "m3.case.md", line: 30, beat: "try" },
+        "4": { file: "m3.case.md", line: 40, beat: "try" },
+        "5": { file: "m3.case.md", line: 50, beat: "carry" },
+      },
+    };
+
+    const happy = runBotPlaythrough(m3Program, { type: "happy_path" }, { snapshotRoundTripEveryStep: true });
+    expect(happy.finalState.completed).toBe(true);
+    expect(happy.events.every((e) => e.status === "correct")).toBe(true);
+
+    for (const trapId of ["E1-T2", "E2-T1", "C2-T1", "C3-T1"]) {
+      const trapRun = runBotPlaythrough(m3Program, { type: "trigger_trap", trapId });
+      expect(trapRun.finalState.completed).toBe(true);
+      expect(trapRun.events.some((e) => e.traps.includes(trapId))).toBe(true);
+    }
+
+    const hintsRun = runBotPlaythrough(m3Program, { type: "use_all_hints" });
+    expect(hintsRun.finalState.completed).toBe(true);
+  });
 });
 

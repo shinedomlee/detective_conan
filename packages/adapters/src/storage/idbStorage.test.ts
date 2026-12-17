@@ -11,7 +11,7 @@ function makeProfile(id = "chris"): Profile {
     avatar: "watson",
     rank: "R1",
     createdAt: "2026-12-14T00:00:00.000Z",
-    settings: { readAloud: true, textSize: "m" },
+    settings: { readAloud: true, textSize: "m", watsonCoPlay: true },
   };
 }
 

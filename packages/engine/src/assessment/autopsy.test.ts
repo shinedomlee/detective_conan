@@ -1,0 +1,203 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { CaseProgramV1Schema, type CaseProgramV1, type PlayEvent } from "@dc/core";
+import { buildReasoningAutopsy, replayPlaythrough } from "./autopsy.js";
+
+function loadCase1Program(): CaseProgramV1 {
+  const filePath = path.resolve(
+    __dirname,
+    "../../../../dist/packs/cb1-airport/cb1-01-lost-boarding-pass.case.json"
+  );
+  return CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(filePath, "utf8")));
+}
+
+function makeEvent(overrides: Partial<PlayEvent> & Pick<PlayEvent, "eventId" | "stepId" | "pc">): PlayEvent {
+  return {
+    profileId: "chris",
+    caseId: "CB1-01",
+    caseVersion: "1.0.0",
+    setting: "airport",
+    assesses: ["F1.R1.a"],
+    traps: [],
+    status: "correct",
+    hintsUsed: 0,
+    attempts: 1,
+    durationMs: 1000,
+    timestamp: "2026-12-17T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("Reasoning Autopsy & Replay (EN-07, PC-06, TA-11)", () => {
+  it("segments the latest run and classifies clues as used_in_proof, over_relied, ignored, and not_needed", () => {
+    const program = loadCase1Program();
+    const tryPc = program.program.findIndex((i) => i.op === "interact" && i.id === "bumble-statement");
+    const provePc = program.program.findIndex((i) => i.op === "accuse");
+    expect(tryPc).toBeGreaterThanOrEqual(0);
+    expect(provePc).toBeGreaterThanOrEqual(0);
+
+    // Augment world with K_EXTRA so we can observe not_needed + over_relied + ignored simultaneously
+    const augmentedProgram: CaseProgramV1 = {
+      ...program,
+      world: program.world
+        ? {
+            ...program.world,
+            clues: {
+              ...program.world.clues,
+              K_EXTRA: { id: "K_EXTRA", textKey: "s.extra", source: "object", truthful: true },
+            },
+          }
+        : undefined,
+      program: [
+        ...program.program,
+        { op: "clue.add", clueId: "K_EXTRA" },
+      ],
+      strings: {
+        ...program.strings,
+        "s.extra": "Extra luggage sticker (not needed for proof).",
+      },
+    };
+
+    const events: PlayEvent[] = [
+      // Prior completed run that should be ignored in favor of latest run
+      makeEvent({
+        eventId: "old-1",
+        stepId: "bumble-statement",
+        pc: tryPc,
+        attempts: 1,
+        status: "correct",
+        timestamp: "2026-12-10T10:00:00.000Z",
+      }),
+      // Latest run: trap -> correct, then unproved accuse relying on K_EXTRA -> proved accuse missing K2? No, prove with K1 + K_EXTRA while testing K1/K2/K_EXTRA!
+      makeEvent({
+        eventId: "new-1",
+        stepId: "bumble-statement",
+        pc: tryPc,
+        attempts: 1,
+        status: "wrong",
+        traps: ["F1-T1"],
+        timestamp: "2026-12-17T10:01:00.000Z",
+      }),
+      makeEvent({
+        eventId: "new-2",
+        stepId: "bumble-statement",
+        pc: tryPc,
+        attempts: 2,
+        status: "correct",
+        answer: { assignments: { 0: "saw", 1: "thinks" } },
+        timestamp: "2026-12-17T10:02:00.000Z",
+      }),
+      makeEvent({
+        eventId: "new-3",
+        stepId: "accuse_owner",
+        pc: provePc,
+        eventKind: "accuse",
+        attempts: 1,
+        status: "partial",
+        proofStatus: "right_unproved",
+        confidence: "think",
+        attachedClues: ["K_EXTRA"],
+        answer: { selectedAnswer: "mei", attachedClues: ["K_EXTRA"], confidence: "think" },
+        timestamp: "2026-12-17T10:03:00.000Z",
+      }),
+      makeEvent({
+        eventId: "new-4",
+        stepId: "accuse_owner",
+        pc: provePc,
+        eventKind: "accuse",
+        attempts: 2,
+        status: "correct",
+        proofStatus: "proved",
+        confidence: "sure",
+        watsonRating: "clear",
+        attachedClues: ["K1", "K_EXTRA"], // simulate missing K2 while K_EXTRA over-relied
+        answer: { selectedAnswer: "mei", attachedClues: ["K1", "K_EXTRA"], confidence: "sure" },
+        timestamp: "2026-12-17T10:04:00.000Z",
+      }),
+      makeEvent({
+        eventId: "new-5",
+        stepId: "coplay-hook",
+        pc: 0,
+        eventKind: "watson_coplay",
+        watsonRating: "needs_work",
+        timestamp: "2026-12-17T10:05:00.000Z",
+      }),
+    ];
+
+    const replay = replayPlaythrough(augmentedProgram, events, { profileId: "chris" });
+    expect(replay).toHaveLength(2);
+    expect(replay[0]?.attempts).toBe(2);
+    expect(replay[0]?.traps).toEqual(["F1-T1"]);
+    expect(Array.isArray(replay[0]?.correctAnswer)).toBe(true);
+    expect(replay[1]?.op).toBe("accuse");
+    expect(replay[1]?.correctAnswer).toEqual({ answer: "mei", proofSets: [["K1", "K2"]] });
+
+    const autopsy = buildReasoningAutopsy(augmentedProgram, events, { profileId: "chris" });
+    expect(autopsy.watsonInterceptCount).toBe(1);
+    expect(autopsy.watsonRatings).toHaveLength(2);
+    expect(autopsy.totalDurationMs).toBe(4000);
+
+    const byClue = new Map(autopsy.clueAudit.map((c) => [c.clueId, c.status]));
+    expect(byClue.get("K1")).toBe("used_in_proof");
+    expect(byClue.get("K2")).toBe("ignored");
+    expect(byClue.get("K_EXTRA")).toBe("over_relied");
+  });
+
+  it("prefers final suspect accusation over earlier cantTellExpected check and flags unproved multi-set clues as ignored", () => {
+    const program = loadCase1Program();
+    const accusePc = program.program.findIndex((i) => i.op === "accuse");
+    const multiAccuseProg: CaseProgramV1 = {
+      ...program,
+      proofs: {
+        owner: {
+          answer: "mei",
+          sets: [["K1"], ["K2"]],
+        },
+      },
+      program: [
+        ...program.program.slice(0, accusePc),
+        {
+          op: "accuse",
+          id: "accuse_mid",
+          unknown: "owner",
+          questionKey: program.program[accusePc]?.op === "accuse" ? program.program[accusePc]!.questionKey : "s.cb1-01.hook.001",
+          confidence: true,
+          allowCantTell: true,
+          cantTellExpected: true,
+          outcomes: { correct: "L_next" },
+        },
+        ...program.program.slice(accusePc),
+      ],
+    };
+
+    const events: PlayEvent[] = [
+      makeEvent({
+        eventId: "mid-1",
+        stepId: "accuse_mid",
+        pc: accusePc,
+        eventKind: "accuse",
+        status: "correct",
+        proofStatus: "proved",
+        attachedClues: [],
+        timestamp: "2026-12-17T11:00:00.000Z",
+      }),
+      makeEvent({
+        eventId: "final-1",
+        stepId: "accuse_owner",
+        pc: accusePc + 1,
+        eventKind: "accuse",
+        status: "wrong",
+        proofStatus: "wrong",
+        attachedClues: [],
+        timestamp: "2026-12-17T11:02:00.000Z",
+      }),
+    ];
+
+    const autopsy = buildReasoningAutopsy(multiAccuseProg, events, { profileId: "chris" });
+    expect(autopsy.steps[0]?.correctAnswer).toEqual({ answer: "cant_tell", proofSets: [] });
+    const byClue = new Map(autopsy.clueAudit.map((c) => [c.clueId, c.status]));
+    expect(byClue.get("K1")).toBe("ignored");
+    expect(byClue.get("K2")).toBe("ignored");
+  });
+});

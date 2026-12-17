@@ -1,7 +1,11 @@
 import {
+  CompiledChooseConfigSchema,
   CompiledClassifyConfigSchema,
   CompiledEliminateConfigSchema,
   CompiledGridConfigSchema,
+  CompiledLinkConfigSchema,
+  CompiledMeterConfigSchema,
+  CompiledProbeConfigSchema,
   CompiledSegmentConfigSchema,
   CompiledSupposeConfigSchema,
   CompiledTimelineConfigSchema,
@@ -26,13 +30,19 @@ import {
 import type { z } from "zod";
 import { buildPlayEvent } from "../assessment/eventLog.js";
 import {
+  evaluateChoose,
   evaluateClassify,
   evaluateEliminate,
   evaluateGrid,
+  evaluateLink,
+  evaluateMeter,
+  evaluateProbe,
+  evaluateProbeOutcome,
   evaluateSegment,
   evaluateSuppose,
   evaluateTimeline,
   evaluateVenn,
+  isFairProbeTrial,
   resolveExpectedSurvivors,
   verifyProof,
   type ClassifyEvalResult,
@@ -70,6 +80,13 @@ export type VMAction =
       attachedClues: string[];
       confidence?: ConfidenceLevel;
       durationMs?: number;
+      watsonRating?: "clear" | "needs_work";
+    }
+  | {
+      type: "LOG_WATSON_RATING";
+      stepId: string;
+      rating: "clear" | "needs_work";
+      assesses?: readonly string[];
     }
   | { type: "JUMP_TO_LABEL"; label: string }
   | { type: "REPLAY_LAST_INTERACTION" }
@@ -201,6 +218,39 @@ function createInitialDraft(instr: Instruction): unknown {
     }
     if (instr.component === "suppose@1") {
       return { selectedId: null as string | null };
+    }
+    if (instr.component === "choose@1") {
+      return { selectedOptionId: null as string | null, supportClueId: null as string | null };
+    }
+    if (instr.component === "link@1") {
+      const cfg = CompiledLinkConfigSchema.parse(instr.config);
+      return {
+        edges: cfg.solution
+          .filter((e) => e.locked)
+          .map((e) => ({ from: e.from, to: e.to })),
+      };
+    }
+    if (instr.component === "probe@1") {
+      const cfg = CompiledProbeConfigSchema.parse(instr.config);
+      return {
+        currentSettings: { ...cfg.baseline },
+        trials: [] as Array<{
+          settings: Record<string, string>;
+          resultKey: string;
+          changedFactors: string[];
+        }>,
+        selectedConclusionId: null as string | null,
+      };
+    }
+    if (instr.component === "meter@1") {
+      const cfg = CompiledMeterConfigSchema.parse(instr.config);
+      const ratings: Record<number, string> = {};
+      cfg.items.forEach((item, idx) => {
+        if (item.locked) {
+          ratings[idx] = item.answer;
+        }
+      });
+      return { ratings };
     }
     if (instr.component === "eliminate@1") {
       return { eliminated: [] as string[] };
@@ -671,6 +721,128 @@ function applyWorkedItemHint(
     }
   }
 
+  if (instr.component === "choose@1") {
+    const cfg = CompiledChooseConfigSchema.parse(instr.config);
+    const ansIdx = cfg.options.findIndex((opt) => opt.id === cfg.answer);
+    if (ansIdx >= 0 && !workedSet.has(ansIdx)) {
+      return {
+        draft: {
+          selectedOptionId: cfg.answer,
+          supportClueId: cfg.validSupportClues?.[0] ?? null,
+        },
+        workedIndices: [...prevWorked, ansIdx],
+        wrongIndices: [],
+        workedNote: cfg.options[ansIdx]?.textKey ?? null,
+      };
+    }
+  }
+
+  if (instr.component === "link@1") {
+    const cfg = CompiledLinkConfigSchema.parse(instr.config);
+    const rawEdges =
+      (curInt?.draft as { edges?: Array<{ from: string; to: string }> } | undefined)?.edges ?? [];
+    const existingKeys = new Set(rawEdges.map((e) => `${e.from}->${e.to}`));
+    const solutionKeySet = new Set(cfg.solution.map((e) => `${e.from}->${e.to}`));
+    for (let idx = 0; idx < cfg.solution.length; idx++) {
+      const edge = cfg.solution[idx];
+      if (!edge || edge.locked || workedSet.has(idx)) continue;
+      const key = `${edge.from}->${edge.to}`;
+      if (!existingKeys.has(key)) {
+        const filtered = rawEdges.filter((e) => !(e.from === edge.to && e.to === edge.from));
+        const nextEdges = [...filtered, { from: edge.from, to: edge.to }];
+        return {
+          draft: { edges: nextEdges },
+          workedIndices: [...prevWorked, idx],
+          wrongIndices: prevWrong.filter((i) => i !== idx),
+          workedNote: edge.labelKey ?? null,
+        };
+      }
+    }
+    if (rawEdges.some((e) => !solutionKeySet.has(`${e.from}->${e.to}`))) {
+      const pruned = rawEdges.filter((e) => solutionKeySet.has(`${e.from}->${e.to}`));
+      const targetIdx = Math.max(0, cfg.solution.findIndex((e) => !e.locked));
+      return {
+        draft: { edges: pruned },
+        workedIndices: workedSet.has(targetIdx) ? [...prevWorked] : [...prevWorked, targetIdx],
+        wrongIndices: [],
+        workedNote: cfg.solution[targetIdx]?.labelKey ?? null,
+      };
+    }
+  }
+
+  if (instr.component === "probe@1") {
+    const cfg = CompiledProbeConfigSchema.parse(instr.config);
+    const rawDraft =
+      (curInt?.draft as {
+        currentSettings?: Record<string, string>;
+        trials?: Array<{
+          settings: Record<string, string>;
+          resultKey: string;
+          changedFactors: string[];
+        }>;
+        selectedConclusionId?: string | null;
+      }) ?? {};
+    const trials = rawDraft.trials ?? [];
+    const hasFair = trials.some(
+      (t) => isFairProbeTrial(cfg.baseline, t.settings, cfg.targetFactor).isFair
+    );
+    if (!hasFair) {
+      const targetDef = cfg.factors.find((f) => f.id === cfg.targetFactor);
+      const altOpt = targetDef?.options.find((opt) => opt.id !== cfg.baseline[cfg.targetFactor]);
+      if (altOpt) {
+        const fairSettings = { ...cfg.baseline, [cfg.targetFactor]: altOpt.id };
+        const resultKey = evaluateProbeOutcome(cfg, fairSettings);
+        return {
+          draft: {
+            currentSettings: fairSettings,
+            trials: [
+              ...trials,
+              { settings: fairSettings, resultKey, changedFactors: [cfg.targetFactor] },
+            ],
+            selectedConclusionId: rawDraft.selectedConclusionId ?? null,
+          },
+          workedIndices: workedSet.has(0) ? [...prevWorked] : [...prevWorked, 0],
+          wrongIndices: [],
+          workedNote: resultKey,
+        };
+      }
+    }
+    const ansIdx = cfg.conclusions.findIndex((c) => c.id === cfg.answer);
+    if (rawDraft.selectedConclusionId !== cfg.answer && ansIdx >= 0) {
+      return {
+        draft: {
+          currentSettings: rawDraft.currentSettings ?? { ...cfg.baseline },
+          trials: [...trials],
+          selectedConclusionId: cfg.answer,
+        },
+        workedIndices: workedSet.has(ansIdx) ? [...prevWorked] : [...prevWorked, ansIdx],
+        wrongIndices: [],
+        workedNote: cfg.conclusions[ansIdx]?.textKey ?? null,
+      };
+    }
+  }
+
+  if (instr.component === "meter@1") {
+    const cfg = CompiledMeterConfigSchema.parse(instr.config);
+    const rawRatings =
+      (curInt?.draft as { ratings?: Record<number, string> } | undefined)?.ratings ?? {};
+    const nextRatings: Record<number, string> = { ...rawRatings };
+    for (let idx = 0; idx < cfg.items.length; idx++) {
+      const item = cfg.items[idx];
+      if (!item || item.locked || workedSet.has(idx)) continue;
+      const accepted = new Set([item.answer, ...(item.acceptedStops ?? [])]);
+      if (!nextRatings[idx] || !accepted.has(nextRatings[idx]!)) {
+        nextRatings[idx] = item.answer;
+        return {
+          draft: { ratings: nextRatings },
+          workedIndices: [...prevWorked, idx],
+          wrongIndices: prevWrong.filter((i) => i !== idx),
+          workedNote: item.textKey,
+        };
+      }
+    }
+  }
+
   if (instr.component === "eliminate@1" && program.world) {
     const cfg = CompiledEliminateConfigSchema.parse(instr.config);
     const collection = program.world.collections[cfg.cards] ?? {};
@@ -860,11 +1032,79 @@ function handleInteractSubmit(
     const cfg = CompiledSupposeConfigSchema.parse(instr.config);
     const ansObj = submitted.answer as { selectedId?: string | null } | undefined;
     const draftObj = curInt?.draft as { selectedId?: string | null } | undefined;
-    const selectedId = ansObj?.selectedId ?? draftObj?.selectedId ?? null;
+    const selectedId =
+      ansObj?.selectedId !== undefined ? ansObj.selectedId : (draftObj?.selectedId ?? null);
     if (!applyEvalResult(evaluateSuppose(cfg, selectedId, workedIndices))) {
       return { state, effects: [] };
     }
     savedDraft = { selectedId };
+  } else if (instr.component === "choose@1") {
+    const cfg = CompiledChooseConfigSchema.parse(instr.config);
+    const ansObj = submitted.answer as
+      | { selectedOptionId?: string | null; supportClueId?: string | null }
+      | undefined;
+    const draftObj = curInt?.draft as
+      | { selectedOptionId?: string | null; supportClueId?: string | null }
+      | undefined;
+    const selectedOptionId =
+      ansObj?.selectedOptionId !== undefined
+        ? ansObj.selectedOptionId
+        : (draftObj?.selectedOptionId ?? null);
+    const supportClueId =
+      ansObj?.supportClueId !== undefined
+        ? ansObj.supportClueId
+        : (draftObj?.supportClueId ?? null);
+    if (!applyEvalResult(evaluateChoose(cfg, { selectedOptionId, supportClueId }, workedIndices))) {
+      return { state, effects: [] };
+    }
+    savedDraft = { selectedOptionId, supportClueId };
+  } else if (instr.component === "link@1") {
+    const cfg = CompiledLinkConfigSchema.parse(instr.config);
+    const ansObj = submitted.answer as { edges?: Array<{ from: string; to: string }> } | undefined;
+    const draftObj = curInt?.draft as { edges?: Array<{ from: string; to: string }> } | undefined;
+    const edges = ansObj?.edges ?? draftObj?.edges ?? [];
+    if (!applyEvalResult(evaluateLink(cfg, edges, workedIndices))) {
+      return { state, effects: [] };
+    }
+    savedDraft = { edges: edges.map((e) => ({ from: e.from, to: e.to })) };
+  } else if (instr.component === "probe@1") {
+    const cfg = CompiledProbeConfigSchema.parse(instr.config);
+    const ansObj = submitted.answer as
+      | {
+          currentSettings?: Record<string, string>;
+          trials?: Array<{ settings: Record<string, string>; resultKey?: string; changedFactors?: string[] }>;
+          selectedConclusionId?: string | null;
+        }
+      | undefined;
+    const draftObj = curInt?.draft as
+      | {
+          currentSettings?: Record<string, string>;
+          trials?: Array<{ settings: Record<string, string>; resultKey?: string; changedFactors?: string[] }>;
+          selectedConclusionId?: string | null;
+        }
+      | undefined;
+    const trials = ansObj?.trials ?? draftObj?.trials ?? [];
+    const selectedConclusionId =
+      ansObj?.selectedConclusionId !== undefined
+        ? ansObj.selectedConclusionId
+        : (draftObj?.selectedConclusionId ?? null);
+    if (!applyEvalResult(evaluateProbe(cfg, { trials, selectedConclusionId }, workedIndices))) {
+      return { state, effects: [] };
+    }
+    savedDraft = {
+      currentSettings: ansObj?.currentSettings ?? draftObj?.currentSettings ?? { ...cfg.baseline },
+      trials: trials.map((t) => ({ ...t, settings: { ...t.settings } })),
+      selectedConclusionId,
+    };
+  } else if (instr.component === "meter@1") {
+    const cfg = CompiledMeterConfigSchema.parse(instr.config);
+    const ansObj = submitted.answer as { ratings?: Record<number, string> } | undefined;
+    const draftObj = curInt?.draft as { ratings?: Record<number, string> } | undefined;
+    const ratings = ansObj?.ratings ?? draftObj?.ratings ?? {};
+    if (!applyEvalResult(evaluateMeter(cfg, ratings, workedIndices))) {
+      return { state, effects: [] };
+    }
+    savedDraft = { ratings: { ...ratings } };
   } else if (instr.component === "eliminate@1" && program.world) {
     const cfg = CompiledEliminateConfigSchema.parse(instr.config);
     const ansObj = submitted.answer as { eliminated?: string[] } | undefined;
@@ -904,6 +1144,9 @@ function handleInteractSubmit(
       hintsUsed,
       attempts: nextAttempts,
       durationMs,
+      eventKind: "interaction",
+      answer: savedDraft,
+      ...(program.header.kind === "check" ? { isCheckPack: true } : {}),
     },
     deps
   );
@@ -1018,6 +1261,11 @@ function handleAccuseSubmit(
         attempts: nextAttempts,
         ...(action.confidence !== undefined ? { confidence: action.confidence } : {}),
         durationMs,
+        eventKind: "accuse",
+        answer: draft,
+        attachedClues: [...action.attachedClues],
+        ...(action.watsonRating !== undefined ? { watsonRating: action.watsonRating } : {}),
+        ...(program.header.kind === "check" ? { isCheckPack: true } : {}),
       },
       deps
     );
@@ -1077,6 +1325,11 @@ function handleAccuseSubmit(
       attempts: nextAttempts,
       ...(action.confidence !== undefined ? { confidence: action.confidence } : {}),
       durationMs,
+      eventKind: "accuse",
+      answer: draft,
+      attachedClues: [...action.attachedClues],
+      ...(action.watsonRating !== undefined ? { watsonRating: action.watsonRating } : {}),
+      ...(program.header.kind === "check" ? { isCheckPack: true } : {}),
     },
     deps
   );
@@ -1213,6 +1466,33 @@ export function reduceVM(
         return { state, effects: [] };
       }
       return handleAccuseSubmit(state, instr, action, program, policy, resolved);
+    }
+
+    case "LOG_WATSON_RATING": {
+      const event = buildPlayEvent(
+        {
+          profileId: state.profileId,
+          caseId: state.caseId,
+          caseVersion: state.caseVersion,
+          setting: program.header.setting,
+          stepId: action.stepId,
+          pc: state.pc,
+          assesses: action.assesses ?? program.header.assesses,
+          traps: [],
+          status: action.rating === "clear" ? "correct" : "partial",
+          watsonRating: action.rating,
+          hintsUsed: 0,
+          attempts: 1,
+          durationMs: 0,
+          eventKind: "watson_coplay",
+          ...(program.header.kind === "check" ? { isCheckPack: true } : {}),
+        },
+        resolved
+      );
+      return {
+        state,
+        effects: [{ type: "EMIT_EVENT", event }],
+      };
     }
 
     case "JUMP_TO_LABEL": {
