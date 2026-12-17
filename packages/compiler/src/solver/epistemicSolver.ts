@@ -18,7 +18,7 @@ export interface AccusationTarget {
   unknown: string;
   line: number;
   revealedCluesBefore: string[];
-  allowCantTell?: boolean | undefined;
+  cantTellExpected?: boolean | undefined;
 }
 
 export interface SolverInput {
@@ -241,84 +241,337 @@ export class BudgetExceededError extends Error {
   }
 }
 
+interface WorldEvaluator {
+  diagnostics: Diagnostic[];
+  parsedClues: Map<string, ParsedClue>;
+  truthfulIds: string[];
+  getEvaluationsUsed(): number;
+  evaluateSoundness(): void;
+  consistentTargetValues(clueIds: string[], targetUnknown: string): Set<string>;
+  isSubsetSufficient(clueIds: string[], targetUnknown: string, expectedTruth: string): boolean;
+}
+
+function createWorldEvaluator(
+  world: CompiledWorld,
+  file: string,
+  maxEvaluations: number
+): WorldEvaluator {
+  const diagnostics: Diagnostic[] = [];
+  let evaluationsUsed = 0;
+
+  function countEval(): void {
+    evaluationsUsed++;
+    if (evaluationsUsed > maxEvaluations) {
+      throw new BudgetExceededError(maxEvaluations);
+    }
+  }
+
+  const parsedClues = new Map<string, ParsedClue>();
+  const clueNumericLiterals: number[] = [];
+  for (const [id, clue] of Object.entries(world.clues)) {
+    let ast: ClueExprAst | null = null;
+    let refs = new Set<string>();
+    if (clue.logic) {
+      try {
+        ast = parseClueLogic(clue.logic);
+        refs = collectReferencedAttributes(ast, world.unknowns, world.collections);
+        clueNumericLiterals.push(...collectClueNumericLiterals(ast));
+      } catch (err) {
+        diagnostics.push({
+          code: "CC-01",
+          severity: "error",
+          file,
+          line: 1,
+          column: 1,
+          message: `Clue '${id}' logic failed to parse: ${(err as Error).message}`,
+        });
+      }
+    }
+    parsedClues.set(id, {
+      id,
+      ast,
+      truthful: clue.truthful !== false,
+      reveals: clue.reveals ?? [],
+      refs,
+    });
+  }
+
+  const domains = buildAttributeDomains(world, clueNumericLiterals);
+  const allAssignments = enumerateUnknownAssignments(world);
+  const compMemo = new Map<string, boolean>();
+  const truthfulIds = [...parsedClues.values()]
+    .filter((c) => c.truthful)
+    .map((c) => c.id)
+    .sort();
+
+  function evaluateSoundness(): void {
+    for (const clue of parsedClues.values()) {
+      if (!clue.ast) continue;
+      countEval();
+      const evalWorld = {
+        collections: world.collections,
+        unknowns: world.unknowns,
+        assignment: world.truth,
+        order: world.order,
+      };
+      const result = evaluateClueLogic(clue.ast, evalWorld);
+      if (clue.truthful && !result) {
+        diagnostics.push({
+          code: "CC-06",
+          severity: "error",
+          file,
+          line: 1,
+          column: 1,
+          message: `Truthful clue '${clue.id}' evaluates to false under world.truth.`,
+        });
+      } else if (!clue.truthful && result) {
+        diagnostics.push({
+          code: "CC-10",
+          severity: "error",
+          file,
+          line: 1,
+          column: 1,
+          message: `Clue '${clue.id}' is marked untruthful (truthful: false) but evaluates to true under world.truth.`,
+        });
+      }
+    }
+  }
+
+  function isAssignmentConsistent(
+    clueSubset: ParsedClue[],
+    revealedSet: Set<string>,
+    assignment: Record<string, string>
+  ): boolean {
+    const logicClues = clueSubset.filter((c) => c.ast !== null);
+    if (logicClues.length === 0) {
+      countEval();
+      return true;
+    }
+
+    const revealedClues: ParsedClue[] = [];
+    const unrevealedItems: Array<{ clue: ParsedClue; cells: UnrevealedCell[] }> = [];
+
+    for (const clue of logicClues) {
+      const cells = collectCellsForClue(clue, revealedSet, world, assignment, domains);
+      if (cells.length === 0) {
+        revealedClues.push(clue);
+      } else {
+        unrevealedItems.push({ clue, cells });
+      }
+    }
+
+    if (revealedClues.length > 0) {
+      countEval();
+      const evalWorld = {
+        collections: world.collections,
+        unknowns: world.unknowns,
+        assignment,
+        order: world.order,
+      };
+      for (const clue of revealedClues) {
+        if (clue.ast && !evaluateClueLogic(clue.ast, evalWorld)) {
+          return false;
+        }
+      }
+    }
+
+    if (unrevealedItems.length === 0) {
+      return true;
+    }
+
+    const n = unrevealedItems.length;
+    const visited = new Array<boolean>(n).fill(false);
+    const cellToClues = new Map<string, number[]>();
+    for (let i = 0; i < n; i++) {
+      for (const cell of unrevealedItems[i]!.cells) {
+        let arr = cellToClues.get(cell.key);
+        if (!arr) {
+          arr = [];
+          cellToClues.set(cell.key, arr);
+        }
+        arr.push(i);
+      }
+    }
+
+    const workingCols = cloneCollections(world.collections);
+    const assignmentKey = Object.entries(assignment)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${v}`)
+      .join(",");
+
+    for (let start = 0; start < n; start++) {
+      if (visited[start]) continue;
+      const queue = [start];
+      visited[start] = true;
+      const compIndices: number[] = [];
+      const compCellsMap = new Map<string, UnrevealedCell>();
+
+      while (queue.length > 0) {
+        const curIdx = queue.shift()!;
+        compIndices.push(curIdx);
+        for (const cell of unrevealedItems[curIdx]!.cells) {
+          compCellsMap.set(cell.key, cell);
+          for (const neighbor of cellToClues.get(cell.key) ?? []) {
+            if (!visited[neighbor]) {
+              visited[neighbor] = true;
+              queue.push(neighbor);
+            }
+          }
+        }
+      }
+
+      const compClues = compIndices.map((idx) => unrevealedItems[idx]!.clue);
+      const compCells = [...compCellsMap.values()];
+      const compAttrSet = new Set<string>();
+      for (const c of compClues) {
+        for (const ref of c.refs) {
+          if (revealedSet.has(ref)) compAttrSet.add(ref);
+        }
+      }
+      const memoKey = `${assignmentKey}|${[...compAttrSet].sort().join(",")}|${compClues
+        .map((c) => c.id)
+        .sort()
+        .join(",")}`;
+      const cached = compMemo.get(memoKey);
+      if (cached !== undefined) {
+        if (!cached) return false;
+        continue;
+      }
+
+      const solveComponent = (cellIdx: number): boolean => {
+        if (cellIdx >= compCells.length) {
+          countEval();
+          const evalWorld = {
+            collections: workingCols,
+            unknowns: world.unknowns,
+            assignment,
+            order: world.order,
+          };
+          for (const clue of compClues) {
+            if (clue.ast && !evaluateClueLogic(clue.ast, evalWorld)) {
+              return false;
+            }
+          }
+          return true;
+        }
+
+        const cell = compCells[cellIdx]!;
+        const row = workingCols[cell.collection]?.[cell.entity];
+        if (!row) return solveComponent(cellIdx + 1);
+        const orig = row[cell.attr];
+        for (const val of cell.domain) {
+          row[cell.attr] = val;
+          if (solveComponent(cellIdx + 1)) {
+            return true;
+          }
+        }
+        if (orig !== undefined) row[cell.attr] = orig;
+        else delete row[cell.attr];
+        return false;
+      };
+
+      const compOk = solveComponent(0);
+      compMemo.set(memoKey, compOk);
+      if (!compOk) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  function buildClueContext(clueIds: string[]): {
+    clueObjs: ParsedClue[];
+    revealedSet: Set<string>;
+  } {
+    const clueObjs = clueIds
+      .map((id) => parsedClues.get(id))
+      .filter((c): c is ParsedClue => Boolean(c && c.truthful));
+    const revealedSet = new Set<string>(world.shown);
+    for (const c of clueObjs) {
+      for (const rev of c.reveals) revealedSet.add(rev);
+    }
+    return { clueObjs, revealedSet };
+  }
+
+  function consistentTargetValues(clueIds: string[], targetUnknown: string): Set<string> {
+    const { clueObjs, revealedSet } = buildClueContext(clueIds);
+    const validTargets = new Set<string>();
+    for (const assignment of allAssignments) {
+      const cand = assignment[targetUnknown];
+      if (cand && validTargets.has(cand)) continue;
+      if (isAssignmentConsistent(clueObjs, revealedSet, assignment)) {
+        if (cand) validTargets.add(cand);
+      }
+    }
+    return validTargets;
+  }
+
+  function isSubsetSufficient(
+    clueIds: string[],
+    targetUnknown: string,
+    expectedTruth: string
+  ): boolean {
+    const { clueObjs, revealedSet } = buildClueContext(clueIds);
+    let truthSupported = false;
+
+    for (const assignment of allAssignments) {
+      if (assignment[targetUnknown] !== expectedTruth) continue;
+      if (isAssignmentConsistent(clueObjs, revealedSet, assignment)) {
+        truthSupported = true;
+        break;
+      }
+    }
+    if (!truthSupported) return false;
+
+    const rejectedWrong = new Set<string>();
+    for (const assignment of allAssignments) {
+      const cand = assignment[targetUnknown];
+      if (!cand || cand === expectedTruth || rejectedWrong.has(cand)) continue;
+      if (isAssignmentConsistent(clueObjs, revealedSet, assignment)) {
+        return false;
+      }
+      rejectedWrong.add(cand);
+    }
+    return true;
+  }
+
+  return {
+    diagnostics,
+    parsedClues,
+    truthfulIds,
+    getEvaluationsUsed: () => evaluationsUsed,
+    evaluateSoundness,
+    consistentTargetValues,
+    isSubsetSufficient,
+  };
+}
+
+/**
+ * Evaluates which values for `unknownId` remain consistent under the given revealed clues (CC-09).
+ */
+export function findConsistentCandidates(
+  world: CompiledWorld,
+  revealedClues: readonly string[],
+  unknownId: string,
+  maxEvaluations = DEFAULT_MAX_EVALUATIONS
+): Set<string> {
+  const evaluator = createWorldEvaluator(world, "<cfg>", maxEvaluations);
+  return evaluator.consistentTargetValues([...revealedClues], unknownId);
+}
+
 export class EpistemicBacktrackingSolver implements SolverPort {
   solve(input: SolverInput): SolverOutput {
     const { file, world, accusations } = input;
     const maxEvaluations = input.maxEvaluations ?? DEFAULT_MAX_EVALUATIONS;
-    const diagnostics: Diagnostic[] = [];
     const proofs: Record<string, ProofSpec> = {};
-    let evaluationsUsed = 0;
-
-    function countEval(): void {
-      evaluationsUsed++;
-      if (evaluationsUsed > maxEvaluations) {
-        throw new BudgetExceededError(maxEvaluations);
-      }
-    }
-
-    // Parse all clue logic expressions
-    const parsedClues = new Map<string, ParsedClue>();
-    const clueNumericLiterals: number[] = [];
-    for (const [id, clue] of Object.entries(world.clues)) {
-      let ast: ClueExprAst | null = null;
-      let refs = new Set<string>();
-      if (clue.logic) {
-        try {
-          ast = parseClueLogic(clue.logic);
-          refs = collectReferencedAttributes(ast, world.unknowns, world.collections);
-          clueNumericLiterals.push(...collectClueNumericLiterals(ast));
-        } catch (err) {
-          diagnostics.push({
-            code: "CC-01",
-            severity: "error",
-            file,
-            line: 1,
-            column: 1,
-            message: `Clue '${id}' logic failed to parse: ${(err as Error).message}`,
-          });
-        }
-      }
-      parsedClues.set(id, {
-        id,
-        ast,
-        truthful: clue.truthful !== false,
-        reveals: clue.reveals ?? [],
-        refs,
-      });
-    }
+    const evaluator = createWorldEvaluator(world, file, maxEvaluations);
+    const { diagnostics, parsedClues, truthfulIds, consistentTargetValues, isSubsetSufficient } =
+      evaluator;
 
     // Step 1: Soundness check under full world truth (CC-06, CC-10)
     try {
-      for (const clue of parsedClues.values()) {
-        if (!clue.ast) continue;
-        countEval();
-        const evalWorld = {
-          collections: world.collections,
-          unknowns: world.unknowns,
-          assignment: world.truth,
-          order: world.order,
-        };
-        const result = evaluateClueLogic(clue.ast, evalWorld);
-        if (clue.truthful && !result) {
-          diagnostics.push({
-            code: "CC-06",
-            severity: "error",
-            file,
-            line: 1,
-            column: 1,
-            message: `Truthful clue '${clue.id}' evaluates to false under world.truth.`,
-          });
-        } else if (!clue.truthful && result) {
-          diagnostics.push({
-            code: "CC-10",
-            severity: "error",
-            file,
-            line: 1,
-            column: 1,
-            message: `Clue '${clue.id}' is marked untruthful (truthful: false) but evaluates to true under world.truth.`,
-          });
-        }
-      }
+      evaluator.evaluateSoundness();
     } catch (err) {
       if (err instanceof BudgetExceededError) {
         diagnostics.push({
@@ -329,228 +582,17 @@ export class EpistemicBacktrackingSolver implements SolverPort {
           column: 1,
           message: err.message,
         });
-        return { proofs, diagnostics, evaluationsUsed };
+        return { proofs, diagnostics, evaluationsUsed: evaluator.getEvaluationsUsed() };
       }
       throw err;
     }
 
     if (diagnostics.length > 0) {
-      return { proofs, diagnostics, evaluationsUsed };
-    }
-
-    const domains = buildAttributeDomains(world, clueNumericLiterals);
-    const allAssignments = enumerateUnknownAssignments(world);
-    const compMemo = new Map<string, boolean>();
-    const truthfulIds = [...parsedClues.values()]
-      .filter((c) => c.truthful)
-      .map((c) => c.id)
-      .sort();
-
-    function isAssignmentConsistent(
-      clueSubset: ParsedClue[],
-      revealedSet: Set<string>,
-      assignment: Record<string, string>
-    ): boolean {
-      const logicClues = clueSubset.filter((c) => c.ast !== null);
-      if (logicClues.length === 0) {
-        countEval();
-        return true;
-      }
-
-      // Partition into fully-revealed clues (short-circuit in 1 pass) and unrevealed clues
-      const revealedClues: ParsedClue[] = [];
-      const unrevealedItems: Array<{ clue: ParsedClue; cells: UnrevealedCell[] }> = [];
-
-      for (const clue of logicClues) {
-        const cells = collectCellsForClue(clue, revealedSet, world, assignment, domains);
-        if (cells.length === 0) {
-          revealedClues.push(clue);
-        } else {
-          unrevealedItems.push({ clue, cells });
-        }
-      }
-
-      if (revealedClues.length > 0) {
-        countEval();
-        const evalWorld = {
-          collections: world.collections,
-          unknowns: world.unknowns,
-          assignment,
-          order: world.order,
-        };
-        for (const clue of revealedClues) {
-          if (clue.ast && !evaluateClueLogic(clue.ast, evalWorld)) {
-            return false;
-          }
-        }
-      }
-
-      if (unrevealedItems.length === 0) {
-        return true;
-      }
-
-      // Factor unrevealed clues into connected components by shared unrevealed cells
-      const n = unrevealedItems.length;
-      const visited = new Array<boolean>(n).fill(false);
-      const cellToClues = new Map<string, number[]>();
-      for (let i = 0; i < n; i++) {
-        for (const cell of unrevealedItems[i]!.cells) {
-          let arr = cellToClues.get(cell.key);
-          if (!arr) {
-            arr = [];
-            cellToClues.set(cell.key, arr);
-          }
-          arr.push(i);
-        }
-      }
-
-      const workingCols = cloneCollections(world.collections);
-      const assignmentKey = Object.entries(assignment)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([k, v]) => `${k}=${v}`)
-        .join(",");
-
-      for (let start = 0; start < n; start++) {
-        if (visited[start]) continue;
-        const queue = [start];
-        visited[start] = true;
-        const compIndices: number[] = [];
-        const compCellsMap = new Map<string, UnrevealedCell>();
-
-        while (queue.length > 0) {
-          const curIdx = queue.shift()!;
-          compIndices.push(curIdx);
-          for (const cell of unrevealedItems[curIdx]!.cells) {
-            compCellsMap.set(cell.key, cell);
-            for (const neighbor of cellToClues.get(cell.key) ?? []) {
-              if (!visited[neighbor]) {
-                visited[neighbor] = true;
-                queue.push(neighbor);
-              }
-            }
-          }
-        }
-
-        const compClues = compIndices.map((idx) => unrevealedItems[idx]!.clue);
-        const compCells = [...compCellsMap.values()];
-        const compAttrSet = new Set<string>();
-        for (const c of compClues) {
-          for (const ref of c.refs) {
-            if (revealedSet.has(ref)) compAttrSet.add(ref);
-          }
-        }
-        const memoKey = `${assignmentKey}|${[...compAttrSet].sort().join(",")}|${compClues
-          .map((c) => c.id)
-          .sort()
-          .join(",")}`;
-        const cached = compMemo.get(memoKey);
-        if (cached !== undefined) {
-          if (!cached) return false;
-          continue;
-        }
-
-        const solveComponent = (cellIdx: number): boolean => {
-          if (cellIdx >= compCells.length) {
-            countEval();
-            const evalWorld = {
-              collections: workingCols,
-              unknowns: world.unknowns,
-              assignment,
-              order: world.order,
-            };
-            for (const clue of compClues) {
-              if (clue.ast && !evaluateClueLogic(clue.ast, evalWorld)) {
-                return false;
-              }
-            }
-            return true;
-          }
-
-          const cell = compCells[cellIdx]!;
-          const row = workingCols[cell.collection]?.[cell.entity];
-          if (!row) return solveComponent(cellIdx + 1);
-          const orig = row[cell.attr];
-          for (const val of cell.domain) {
-            row[cell.attr] = val;
-            if (solveComponent(cellIdx + 1)) {
-              return true;
-            }
-          }
-          if (orig !== undefined) row[cell.attr] = orig;
-          else delete row[cell.attr];
-          return false;
-        };
-
-        const compOk = solveComponent(0);
-        compMemo.set(memoKey, compOk);
-        if (!compOk) {
-          return false;
-        }
-      }
-
-      return true;
-    }
-
-    function buildClueContext(clueIds: string[]): {
-      clueObjs: ParsedClue[];
-      revealedSet: Set<string>;
-    } {
-      const clueObjs = clueIds
-        .map((id) => parsedClues.get(id))
-        .filter((c): c is ParsedClue => Boolean(c && c.truthful));
-      const revealedSet = new Set<string>(world.shown);
-      for (const c of clueObjs) {
-        for (const rev of c.reveals) revealedSet.add(rev);
-      }
-      return { clueObjs, revealedSet };
-    }
-
-    function consistentTargetValues(clueIds: string[], targetUnknown: string): Set<string> {
-      const { clueObjs, revealedSet } = buildClueContext(clueIds);
-      const validTargets = new Set<string>();
-      for (const assignment of allAssignments) {
-        const cand = assignment[targetUnknown];
-        if (cand && validTargets.has(cand)) continue;
-        if (isAssignmentConsistent(clueObjs, revealedSet, assignment)) {
-          if (cand) validTargets.add(cand);
-        }
-      }
-      return validTargets;
-    }
-
-    function isSubsetSufficient(
-      clueIds: string[],
-      targetUnknown: string,
-      expectedTruth: string
-    ): boolean {
-      const { clueObjs, revealedSet } = buildClueContext(clueIds);
-      let truthSupported = false;
-
-      // Verify expectedTruth has at least one consistent completion
-      for (const assignment of allAssignments) {
-        if (assignment[targetUnknown] !== expectedTruth) continue;
-        if (isAssignmentConsistent(clueObjs, revealedSet, assignment)) {
-          truthSupported = true;
-          break;
-        }
-      }
-      if (!truthSupported) return false;
-
-      // Early exit the moment ANY non-truth target value is consistent
-      const rejectedWrong = new Set<string>();
-      for (const assignment of allAssignments) {
-        const cand = assignment[targetUnknown];
-        if (!cand || cand === expectedTruth || rejectedWrong.has(cand)) continue;
-        if (isAssignmentConsistent(clueObjs, revealedSet, assignment)) {
-          return false;
-        }
-        rejectedWrong.add(cand);
-      }
-      return true;
+      return { proofs, diagnostics, evaluationsUsed: evaluator.getEvaluationsUsed() };
     }
 
     try {
-      // Step 2: Check uniqueness (or >=1 when allowCantTell) on every accusation (CC-06, CC-09)
+      // Step 2: Check uniqueness (or >=1 when cantTellExpected) on every accusation (CC-06, CC-09)
       for (const acc of accusations) {
         const truthVal = world.truth[acc.unknown];
         if (!truthVal) {
@@ -574,7 +616,7 @@ export class EpistemicBacktrackingSolver implements SolverPort {
             column: 1,
             message: `Truth '${truthVal}' is inconsistent with clues revealed before accusation '${acc.unknown}'.`,
           });
-        } else if (!acc.allowCantTell && surviving.size > 1) {
+        } else if (!acc.cantTellExpected && surviving.size > 1) {
           diagnostics.push({
             code: "CC-06",
             severity: "error",
@@ -595,10 +637,13 @@ export class EpistemicBacktrackingSolver implements SolverPort {
         const expectedTruth: string = truthVal;
 
         const targetAccs = accusations.filter((a) => a.unknown === targetUnknown);
-        const provingAccs = targetAccs.filter((a) => !a.allowCantTell);
-        const scopeAccs = provingAccs.length > 0 ? provingAccs : targetAccs;
+        const provingAccs = targetAccs.filter((a) => !a.cantTellExpected);
+        if (provingAccs.length === 0) {
+          proofs[targetUnknown] = { answer: expectedTruth, sets: [] };
+          continue;
+        }
         const allowedSet = new Set<string>();
-        for (const a of scopeAccs) {
+        for (const a of provingAccs) {
           for (const cid of a.revealedCluesBefore) {
             allowedSet.add(cid);
           }
@@ -679,6 +724,6 @@ export class EpistemicBacktrackingSolver implements SolverPort {
       }
     }
 
-    return { proofs, diagnostics, evaluationsUsed };
+    return { proofs, diagnostics, evaluationsUsed: evaluator.getEvaluationsUsed() };
   }
 }

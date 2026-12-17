@@ -1,6 +1,11 @@
 import {
   CompiledClassifyConfigSchema,
   CompiledEliminateConfigSchema,
+  CompiledGridConfigSchema,
+  CompiledSegmentConfigSchema,
+  CompiledSupposeConfigSchema,
+  CompiledTimelineConfigSchema,
+  CompiledVennConfigSchema,
   VMSnapshotSchema,
   evaluateVmCondition,
   evaluateVmValue,
@@ -23,8 +28,15 @@ import { buildPlayEvent } from "../assessment/eventLog.js";
 import {
   evaluateClassify,
   evaluateEliminate,
+  evaluateGrid,
+  evaluateSegment,
+  evaluateSuppose,
+  evaluateTimeline,
+  evaluateVenn,
   resolveExpectedSurvivors,
   verifyProof,
+  type ClassifyEvalResult,
+  type GridMark,
 } from "../assessment/proofCheck.js";
 
 export type ConfidenceLevel = z.output<typeof ConfidenceLevelSchema>;
@@ -146,8 +158,11 @@ export function deserializeSnapshot(json: string): VMSnapshot {
 
 function createInitialDraft(instr: Instruction): unknown {
   if (instr.op === "interact") {
-    if (instr.component === "classify@1") {
-      const cfg = CompiledClassifyConfigSchema.parse(instr.config);
+    if (instr.component === "classify@1" || instr.component === "venn@1") {
+      const cfg =
+        instr.component === "classify@1"
+          ? CompiledClassifyConfigSchema.parse(instr.config)
+          : CompiledVennConfigSchema.parse(instr.config);
       const assignments: Record<number, string> = {};
       cfg.items.forEach((item, idx) => {
         if (item.locked) {
@@ -155,6 +170,37 @@ function createInitialDraft(instr: Instruction): unknown {
         }
       });
       return { assignments };
+    }
+    if (instr.component === "segment@1") {
+      const cfg = CompiledSegmentConfigSchema.parse(instr.config);
+      const splits: Record<number, number> = {};
+      cfg.items.forEach((item, idx) => {
+        if (item.locked) {
+          splits[idx] = item.splitAfter;
+        }
+      });
+      return { splits };
+    }
+    if (instr.component === "timeline@1") {
+      const cfg = CompiledTimelineConfigSchema.parse(instr.config);
+      const placements: Record<string, number> = {};
+      cfg.events.forEach((ev) => {
+        if (ev.locked) {
+          placements[ev.id] = ev.position;
+        }
+      });
+      return { placements };
+    }
+    if (instr.component === "grid@1") {
+      const cfg = CompiledGridConfigSchema.parse(instr.config);
+      const marks: Record<string, GridMark> = {};
+      for (const given of cfg.givens ?? []) {
+        marks[`${given.row}:${given.col}`] = given.value;
+      }
+      return { marks };
+    }
+    if (instr.component === "suppose@1") {
+      return { selectedId: null as string | null };
     }
     if (instr.component === "eliminate@1") {
       return { eliminated: [] as string[] };
@@ -503,14 +549,17 @@ function applyWorkedItemHint(
   const prevWrong = curInt?.wrongIndices ?? [];
   const workedSet = new Set(prevWorked);
 
-  if (instr.component === "classify@1") {
-    const cfg = CompiledClassifyConfigSchema.parse(instr.config);
+  if (instr.component === "classify@1" || instr.component === "venn@1") {
+    const items =
+      instr.component === "classify@1"
+        ? CompiledClassifyConfigSchema.parse(instr.config).items
+        : CompiledVennConfigSchema.parse(instr.config).items;
     const rawAssignments =
       (curInt?.draft as { assignments?: Record<number, string> } | undefined)?.assignments ?? {};
     const nextAssignments: Record<number, string> = { ...rawAssignments };
 
-    for (let idx = 0; idx < cfg.items.length; idx++) {
-      const item = cfg.items[idx];
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = items[idx];
       if (!item || item.locked || workedSet.has(idx)) continue;
       if (nextAssignments[idx] !== item.answer) {
         nextAssignments[idx] = item.answer;
@@ -528,6 +577,88 @@ function applyWorkedItemHint(
       wrongIndices: [...prevWrong],
       workedNote: null,
     };
+  }
+
+  if (instr.component === "segment@1") {
+    const cfg = CompiledSegmentConfigSchema.parse(instr.config);
+    const rawSplits =
+      (curInt?.draft as { splits?: Record<number, number> } | undefined)?.splits ?? {};
+    const nextSplits: Record<number, number> = { ...rawSplits };
+    for (let idx = 0; idx < cfg.items.length; idx++) {
+      const item = cfg.items[idx];
+      if (!item || item.locked || workedSet.has(idx)) continue;
+      if (nextSplits[idx] !== item.splitAfter) {
+        nextSplits[idx] = item.splitAfter;
+        return {
+          draft: { splits: nextSplits },
+          workedIndices: [...prevWorked, idx],
+          wrongIndices: prevWrong.filter((i) => i !== idx),
+          workedNote: null,
+        };
+      }
+    }
+  }
+
+  if (instr.component === "timeline@1") {
+    const cfg = CompiledTimelineConfigSchema.parse(instr.config);
+    const rawPlacements =
+      (curInt?.draft as { placements?: Record<string, number> } | undefined)?.placements ?? {};
+    const nextPlacements: Record<string, number> = { ...rawPlacements };
+    for (let idx = 0; idx < cfg.events.length; idx++) {
+      const ev = cfg.events[idx];
+      if (!ev || ev.locked || workedSet.has(idx)) continue;
+      if (nextPlacements[ev.id] !== ev.position) {
+        nextPlacements[ev.id] = ev.position;
+        return {
+          draft: { placements: nextPlacements },
+          workedIndices: [...prevWorked, idx],
+          wrongIndices: prevWrong.filter((i) => i !== idx),
+          workedNote: ev.textKey,
+        };
+      }
+    }
+  }
+
+  if (instr.component === "grid@1") {
+    const cfg = CompiledGridConfigSchema.parse(instr.config);
+    const rawMarks =
+      (curInt?.draft as { marks?: Record<string, GridMark> } | undefined)?.marks ?? {};
+    const nextMarks: Record<string, GridMark> = { ...rawMarks };
+    for (let rIdx = 0; rIdx < cfg.rows.length; rIdx++) {
+      const row = cfg.rows[rIdx];
+      if (!row || workedSet.has(rIdx)) continue;
+      const solCol = cfg.solution[row.id];
+      if (!solCol) continue;
+      const needsFix = cfg.cols.some((col) =>
+        col.id === solCol
+          ? nextMarks[`${row.id}:${col.id}`] !== "tick"
+          : nextMarks[`${row.id}:${col.id}`] === "tick"
+      );
+      if (needsFix) {
+        for (const col of cfg.cols) {
+          nextMarks[`${row.id}:${col.id}`] = col.id === solCol ? "tick" : "cross";
+        }
+        return {
+          draft: { marks: nextMarks },
+          workedIndices: [...prevWorked, rIdx],
+          wrongIndices: prevWrong.filter((i) => i !== rIdx),
+          workedNote: row.labelKey,
+        };
+      }
+    }
+  }
+
+  if (instr.component === "suppose@1") {
+    const cfg = CompiledSupposeConfigSchema.parse(instr.config);
+    const answerIdx = cfg.statements.findIndex((s) => s.id === cfg.answer);
+    if (answerIdx >= 0 && !workedSet.has(answerIdx)) {
+      return {
+        draft: { selectedId: cfg.answer },
+        workedIndices: [...prevWorked, answerIdx],
+        wrongIndices: [],
+        workedNote: cfg.statements[answerIdx]?.textKey ?? null,
+      };
+    }
   }
 
   if (instr.component === "eliminate@1" && program.world) {
@@ -662,19 +793,68 @@ function handleInteractSubmit(
   let wrongIndices: number[] = [];
   let savedDraft: unknown = curInt?.draft ?? submitted.answer;
 
+  const applyEvalResult = (evalRes: ClassifyEvalResult): boolean => {
+    if (!evalRes.complete) return false;
+    authoritativeStatus = evalRes.status;
+    authoritativeTraps = evalRes.traps;
+    wrongIndices = evalRes.wrongIndices;
+    return true;
+  };
+
   if (instr.component === "classify@1") {
     const cfg = CompiledClassifyConfigSchema.parse(instr.config);
     const ansObj = submitted.answer as { assignments?: Record<number, string> } | undefined;
     const draftObj = curInt?.draft as { assignments?: Record<number, string> } | undefined;
     const rawAssignments = ansObj?.assignments ?? draftObj?.assignments ?? {};
-    const evalRes = evaluateClassify(cfg, rawAssignments, workedIndices);
-    if (!evalRes.complete) {
+    if (!applyEvalResult(evaluateClassify(cfg, rawAssignments, workedIndices))) {
       return { state, effects: [] };
     }
-    authoritativeStatus = evalRes.status;
-    authoritativeTraps = evalRes.traps;
-    wrongIndices = evalRes.wrongIndices;
     savedDraft = { assignments: { ...rawAssignments } };
+  } else if (instr.component === "venn@1") {
+    const cfg = CompiledVennConfigSchema.parse(instr.config);
+    const ansObj = submitted.answer as { assignments?: Record<number, string> } | undefined;
+    const draftObj = curInt?.draft as { assignments?: Record<number, string> } | undefined;
+    const rawAssignments = ansObj?.assignments ?? draftObj?.assignments ?? {};
+    if (!applyEvalResult(evaluateVenn(cfg, rawAssignments, workedIndices))) {
+      return { state, effects: [] };
+    }
+    savedDraft = { assignments: { ...rawAssignments } };
+  } else if (instr.component === "segment@1") {
+    const cfg = CompiledSegmentConfigSchema.parse(instr.config);
+    const ansObj = submitted.answer as { splits?: Record<number, number> } | undefined;
+    const draftObj = curInt?.draft as { splits?: Record<number, number> } | undefined;
+    const splits = ansObj?.splits ?? draftObj?.splits ?? {};
+    if (!applyEvalResult(evaluateSegment(cfg, splits, workedIndices))) {
+      return { state, effects: [] };
+    }
+    savedDraft = { splits: { ...splits } };
+  } else if (instr.component === "timeline@1") {
+    const cfg = CompiledTimelineConfigSchema.parse(instr.config);
+    const ansObj = submitted.answer as { placements?: Record<string, number> } | undefined;
+    const draftObj = curInt?.draft as { placements?: Record<string, number> } | undefined;
+    const placements = ansObj?.placements ?? draftObj?.placements ?? {};
+    if (!applyEvalResult(evaluateTimeline(cfg, placements, workedIndices))) {
+      return { state, effects: [] };
+    }
+    savedDraft = { placements: { ...placements } };
+  } else if (instr.component === "grid@1") {
+    const cfg = CompiledGridConfigSchema.parse(instr.config);
+    const ansObj = submitted.answer as { marks?: Record<string, GridMark> } | undefined;
+    const draftObj = curInt?.draft as { marks?: Record<string, GridMark> } | undefined;
+    const marks = ansObj?.marks ?? draftObj?.marks ?? {};
+    if (!applyEvalResult(evaluateGrid(cfg, marks, workedIndices))) {
+      return { state, effects: [] };
+    }
+    savedDraft = { marks: { ...marks } };
+  } else if (instr.component === "suppose@1") {
+    const cfg = CompiledSupposeConfigSchema.parse(instr.config);
+    const ansObj = submitted.answer as { selectedId?: string | null } | undefined;
+    const draftObj = curInt?.draft as { selectedId?: string | null } | undefined;
+    const selectedId = ansObj?.selectedId ?? draftObj?.selectedId ?? null;
+    if (!applyEvalResult(evaluateSuppose(cfg, selectedId, workedIndices))) {
+      return { state, effects: [] };
+    }
+    savedDraft = { selectedId };
   } else if (instr.component === "eliminate@1" && program.world) {
     const cfg = CompiledEliminateConfigSchema.parse(instr.config);
     const ansObj = submitted.answer as { eliminated?: string[] } | undefined;
@@ -777,7 +957,16 @@ function handleAccuseSubmit(
       ? Math.max(0, action.durationMs)
       : Math.max(0, deps.clock.nowMs() - (curInt?.startedAtMs ?? deps.clock.nowMs()));
 
-  const check = verifyProof(proofSpec, action.answer, action.attachedClues);
+  let check = verifyProof(proofSpec, action.answer, action.attachedClues);
+  if (instr.allowCantTell && action.answer === "cant_tell") {
+    const unlockedSet = new Set(state.tools.clues);
+    const alreadyProvable =
+      proofSpec.sets.length > 0 &&
+      proofSpec.sets.some((set) => set.every((cid) => unlockedSet.has(cid)));
+    check = alreadyProvable
+      ? { proofStatus: "wrong", matchedSet: null, missingClues: [] }
+      : { proofStatus: "proved", matchedSet: [], missingClues: [] };
+  }
   const draft = {
     selectedAnswer: action.answer,
     attachedClues: [...action.attachedClues],
@@ -785,7 +974,11 @@ function handleAccuseSubmit(
   };
 
   // Rank 1 Watson gate: right suspect without complete proof intercepts before locking in (TA-04)
-  if (check.proofStatus === "right_unproved" && policy.watsonProofCheckBeforeAccuse) {
+  if (
+    check.proofStatus === "right_unproved" &&
+    policy.watsonProofCheckBeforeAccuse &&
+    proofSpec.sets.length > 0
+  ) {
     const result: InteractionResult = {
       status: "partial",
       traps: [],

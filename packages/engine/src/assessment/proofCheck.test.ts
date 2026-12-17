@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
-import type { CompiledClassifyConfig, CompiledEliminateConfig, CompiledWorld, ProofSpec } from "@dc/core";
+import type {
+  CompiledClassifyConfig,
+  CompiledEliminateConfig,
+  CompiledGridConfig,
+  CompiledSegmentConfig,
+  CompiledSupposeConfig,
+  CompiledTimelineConfig,
+  CompiledVennConfig,
+  CompiledWorld,
+  ProofSpec,
+} from "@dc/core";
 import {
   evaluateClassify,
   evaluateEliminate,
+  evaluateGrid,
+  evaluateSegment,
+  evaluateSuppose,
+  evaluateTimeline,
+  evaluateVenn,
   getRevealedAttributeRefs,
   getVisibleEntityAttributes,
   verifyProof,
@@ -116,6 +131,135 @@ describe("proofCheck & epistemic attribute visibility", () => {
       status: "wrong",
       survivors: ["mei", "raj"],
       wrongIds: ["raj"],
+    });
+  });
+
+  it("evaluates all 5 M2 component configs (venn, segment, timeline, grid, suppose)", () => {
+    const vennCfg: CompiledVennConfig = {
+      circles: [
+        { id: "red", labelKey: "k.red" },
+        { id: "ribbon", labelKey: "k.rib" },
+      ],
+      items: [
+        { textKey: "k.i1", answer: "red+ribbon", traps: { red: "F2-T1" } },
+        { textKey: "k.i2", answer: "neither", locked: true },
+      ],
+    };
+    expect(evaluateVenn(vennCfg, { 0: "red" })).toEqual({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [0],
+      traps: ["F2-T1"],
+    });
+    expect(evaluateVenn(vennCfg, { 0: "red+ribbon" })).toEqual({
+      complete: true,
+      status: "correct",
+      wrongIndices: [],
+      traps: [],
+    });
+
+    const segCfg: CompiledSegmentConfig = {
+      items: [
+        { tokenKeys: ["t0", "t1", "t2", "t3"], splitAfter: 1, traps: { "0": "F1-T1" } },
+      ],
+    };
+    expect(evaluateSegment(segCfg, {})).toEqual({
+      complete: false,
+      unplacedCount: 1,
+      unplacedIndices: [0],
+    });
+    expect(evaluateSegment(segCfg, { 0: 0 })).toEqual({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [0],
+      traps: ["F1-T1"],
+    });
+    expect(evaluateSegment(segCfg, { 0: 1 })).toEqual({
+      complete: true,
+      status: "correct",
+      wrongIndices: [],
+      traps: [],
+    });
+
+    const timeCfg: CompiledTimelineConfig = {
+      events: [
+        { id: "e1", textKey: "k.e1", position: 0, locked: true },
+        { id: "e2", textKey: "k.e2", position: 1, traps: { "2": "D3-T1" } },
+        { id: "e3", textKey: "k.e3", position: 2 },
+      ],
+    };
+    expect(evaluateTimeline(timeCfg, { e2: 2, e3: 1 })).toEqual({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [1, 2],
+      traps: ["D3-T1"],
+    });
+    expect(evaluateTimeline(timeCfg, { e2: 1, e3: 2 })).toEqual({
+      complete: true,
+      status: "correct",
+      wrongIndices: [],
+      traps: [],
+    });
+
+    const gridCfg: CompiledGridConfig = {
+      rows: [
+        { id: "ali", labelKey: "k.a" },
+        { id: "mei", labelKey: "k.m" },
+      ],
+      cols: [
+        { id: "tokyo", labelKey: "k.t" },
+        { id: "osaka", labelKey: "k.o" },
+      ],
+      solution: { ali: "osaka", mei: "tokyo" },
+      traps: { "ali:tokyo": "D6-T1" },
+    };
+    expect(
+      evaluateGrid(gridCfg, {
+        "ali:tokyo": "tick",
+        "mei:osaka": "tick",
+      })
+    ).toEqual({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [0, 1],
+      traps: ["D6-T1"],
+    });
+    expect(
+      evaluateGrid(gridCfg, {
+        "ali:osaka": "tick",
+        "mei:tokyo": "tick",
+      })
+    ).toEqual({
+      complete: true,
+      status: "correct",
+      wrongIndices: [],
+      traps: [],
+    });
+
+    const supCfg: CompiledSupposeConfig = {
+      statements: [
+        { id: "s1", speaker: "ali", textKey: "k.s1", clashesWith: ["s2"] },
+        { id: "s2", speaker: "mei", textKey: "k.s2", clashesWith: ["s1"] },
+      ],
+      answer: "s1",
+      traps: { s2: "D5-T1" },
+    };
+    expect(evaluateSuppose(supCfg, null)).toEqual({
+      complete: false,
+      unplacedCount: 1,
+      unplacedIndices: [0],
+    });
+    expect(evaluateSuppose(supCfg, "s2")).toEqual({
+      complete: true,
+      status: "wrong",
+      wrongIndices: [1],
+      traps: ["D5-T1"],
+    });
+    expect(evaluateSuppose(supCfg, "s1")).toEqual({
+      complete: true,
+      status: "correct",
+      wrongIndices: [],
+      traps: [],
     });
   });
 });

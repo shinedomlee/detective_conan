@@ -47,7 +47,7 @@ describe("Concurrent casec compilation isolation", () => {
     expect(baseline).toBeTruthy();
     for (const { res } of results) {
       expect(res.ok).toBe(true);
-      expect(res.diagnostics).toEqual([]);
+      expect(res.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
       expect(res.json).toBe(baseline);
     }
   });

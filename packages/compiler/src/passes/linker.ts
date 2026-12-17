@@ -45,6 +45,7 @@ export interface LinkedAccusation {
   line: number;
   revealedCluesBefore: string[];
   allowCantTell: boolean;
+  cantTellExpected: boolean;
 }
 
 export interface LinkedCasefile {
@@ -74,7 +75,7 @@ function findUnitPattern(curriculum: CurriculumRegistry, patternId: string) {
   return curriculum.units[unitPrefix]?.patterns[patternId];
 }
 
-function getWorldCollections(
+export function extractWorldCollections(
   fm: CasefileFrontmatter
 ): Record<string, Record<string, Record<string, string | number | boolean>>> {
   const collections: Record<string, Record<string, Record<string, string | number | boolean>>> = {};
@@ -242,7 +243,7 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
   }
 
   // World & clues validation
-  const collections = getWorldCollections(fm);
+  const collections = extractWorldCollections(fm);
 
   function validateCollectionAttrRef(ref: string, contextLabel: string): void {
     const parts = ref.split(".");
@@ -366,6 +367,8 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
     }
   }
 
+const DEMO_SUPPORTED_COMPONENTS = new Set(["classify@1", "venn@1", "segment@1", "timeline@1"]);
+
   // Resolve @demo forward links and mark locked item indices
   const demoTargets = new Map<BodyNodeAst, { interactId: string; demoItemIndex: number }>();
   for (const { node } of demos) {
@@ -381,7 +384,8 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
       });
       continue;
     }
-    if (resolveComponentId(target.node.component) !== "classify@1") {
+    const targetCompId = resolveComponentId(target.node.component);
+    if (!DEMO_SUPPORTED_COMPONENTS.has(targetCompId)) {
       diagnostics.push({
         code: "CC-02",
         severity: "error",
@@ -392,7 +396,10 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
       });
       continue;
     }
-    const rawItems = target.node.rawConfig["items"];
+    const rawItems =
+      targetCompId === "timeline@1"
+        ? target.node.rawConfig["events"]
+        : target.node.rawConfig["items"];
     if (!Array.isArray(rawItems) || node.itemNumber > rawItems.length) {
       diagnostics.push({
         code: "CC-03",
@@ -487,8 +494,40 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
     }
   }
 
+  function checkUnreachableTrapHandlers(
+    outcomes: OutcomeBranchAst[],
+    reachableTraps: ReadonlySet<string>,
+    interactId: string
+  ): void {
+    for (const branch of outcomes) {
+      if (branch.kind === "trap" && branch.trapTag && findUnitTrap(registries.curriculum, branch.trapTag)) {
+        if (!reachableTraps.has(branch.trapTag)) {
+          diagnostics.push({
+            code: "CC-11",
+            severity: "error",
+            file,
+            line: branch.span.line,
+            column: branch.span.column,
+            message: `Unreachable '@on trap ${branch.trapTag}' on '${interactId}' (no unlocked item can trigger it).`,
+            suggestion: "Ensure at least one non-demo item can trigger this trap.",
+          });
+        }
+      }
+    }
+  }
+
   for (const [id, entry] of interactBlocks.entries()) {
     const { node, beat, demoLockedIndices } = entry;
+    if (id.startsWith("accuse_")) {
+      diagnostics.push({
+        code: "CC-02",
+        severity: "error",
+        file,
+        line: node.span.line,
+        column: node.span.column,
+        message: `Interaction id '${id}' cannot use reserved prefix 'accuse_'.`,
+      });
+    }
     const raw = { ...node.rawConfig };
     validateOutcomeDeclarations(node.outcomes, `interaction '${id}'`);
 
@@ -612,13 +651,16 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
     delete configCandidate["assesses"];
     delete configCandidate["hints"];
 
-    if (componentId === "classify@1" && Array.isArray(configCandidate["items"]) && demoLockedIndices.size > 0) {
-      configCandidate["items"] = configCandidate["items"].map((item, idx) => {
-        if (demoLockedIndices.has(idx) && item && typeof item === "object") {
-          return { ...(item as Record<string, unknown>), locked: true };
-        }
-        return item;
-      });
+    if (demoLockedIndices.size > 0) {
+      const arrayField = componentId === "timeline@1" ? "events" : "items";
+      if (Array.isArray(configCandidate[arrayField])) {
+        configCandidate[arrayField] = configCandidate[arrayField].map((item, idx) => {
+          if (demoLockedIndices.has(idx) && item && typeof item === "object") {
+            return { ...(item as Record<string, unknown>), locked: true };
+          }
+          return item;
+        });
+      }
     }
 
     const schema = COMPONENT_SCHEMAS[componentId];
@@ -698,23 +740,66 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
         };
       });
 
-      for (const branch of node.outcomes) {
-        if (branch.kind === "trap" && branch.trapTag && findUnitTrap(registries.curriculum, branch.trapTag)) {
-          if (!reachableTraps.has(branch.trapTag)) {
-            diagnostics.push({
-              code: "CC-11",
-              severity: "error",
-              file,
-              line: branch.span.line,
-              column: branch.span.column,
-              message: `Unreachable '@on trap ${branch.trapTag}' on '${id}' (no unlocked item can trigger it).`,
-              suggestion: "Ensure at least one non-demo item can trigger this trap.",
-            });
-          }
-        }
-      }
+      checkUnreachableTrapHandlers(node.outcomes, reachableTraps, id);
 
       validatedConfig = { ...classifyCfg, items: resolvedItems };
+    } else if (
+      componentId === "venn@1" ||
+      componentId === "segment@1" ||
+      componentId === "timeline@1" ||
+      componentId === "grid@1" ||
+      componentId === "suppose@1"
+    ) {
+      const reachableTraps = new Set<string>();
+      const caseTrapHandlers = new Set(
+        node.outcomes.filter((b) => b.kind === "trap" && b.trapTag).map((b) => b.trapTag as string)
+      );
+
+      const validateTrapRef = (resolvedTrap: string, label: string): void => {
+        const trapDef = findUnitTrap(registries.curriculum, resolvedTrap);
+        if (!trapDef) {
+          diagnostics.push({
+            code: "CC-03",
+            severity: "error",
+            file,
+            line: node.span.line,
+            column: node.span.column,
+            message: `Interaction '${id}' ${label} references unknown trap '${resolvedTrap}'.`,
+          });
+          return;
+        }
+        if (!caseTrapHandlers.has(resolvedTrap) && !trapDef.defaultFeedback) {
+          diagnostics.push({
+            code: "CC-05",
+            severity: "error",
+            file,
+            line: node.span.line,
+            column: node.span.column,
+            message: `Trap '${resolvedTrap}' has neither a case '@on trap' line nor registry defaultFeedback.`,
+          });
+        }
+        reachableTraps.add(resolvedTrap);
+      };
+
+      if (componentId === "grid@1" || componentId === "suppose@1") {
+        const traps = (validatedConfig["traps"] as Record<string, string> | undefined) ?? {};
+        for (const trapId of Object.values(traps)) {
+          validateTrapRef(trapId, "traps");
+        }
+      } else {
+        const arrayField = componentId === "timeline@1" ? "events" : "items";
+        const entries =
+          (validatedConfig[arrayField] as Array<{ locked?: boolean; traps?: Record<string, string> }>) ??
+          [];
+        entries.forEach((item, itemIdx) => {
+          if (item.locked) return;
+          for (const trapId of Object.values(item.traps ?? {})) {
+            validateTrapRef(trapId, `item ${itemIdx + 1}`);
+          }
+        });
+      }
+
+      checkUnreachableTrapHandlers(node.outcomes, reachableTraps, id);
     } else if (componentId === "eliminate@1") {
       const elimCfg = EliminateConfigSchema.parse(validatedConfig);
       const col = collections[elimCfg.cards];
@@ -853,6 +938,30 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
               column: node.span.column,
               message: `Unknown curriculum unit '${node.unitId}' in '@card'.`,
             });
+          }
+          break;
+        }
+        case "checkpoint": {
+          if (node.checkpointKind === "cant_tell_yet") {
+            if (!frontmatter.world) {
+              diagnostics.push({
+                code: "CC-03",
+                severity: "error",
+                file,
+                line: node.span.line,
+                column: node.span.column,
+                message: `@checkpoint cant_tell_yet requires a declared 'world' block.`,
+              });
+            } else if (node.unknownId && !frontmatter.world.unknown[node.unknownId]) {
+              diagnostics.push({
+                code: "CC-03",
+                severity: "error",
+                file,
+                line: node.span.line,
+                column: node.span.column,
+                message: `@checkpoint cant_tell_yet references unknown '${node.unknownId}' not declared in world.unknown.`,
+              });
+            }
           }
           break;
         }
@@ -1004,6 +1113,7 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
             line: node.span.line,
             revealedCluesBefore: [...activeRevealed],
             allowCantTell: accuseCfg.success ? accuseCfg.data.allowCantTell : false,
+            cantTellExpected: accuseCfg.success ? accuseCfg.data.cantTellExpected : false,
           });
           for (const branch of node.outcomes) {
             validateOutcomeBranch(branch, beat, activeRevealed);

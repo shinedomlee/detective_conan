@@ -14,6 +14,8 @@ import { formatDiagnostic } from "./diagnostics.js";
 import { canonicalStringify } from "./emit/emitter.js";
 import { buildPackManifest, type CompiledCaseArtifact } from "./pack/packBuilder.js";
 import type { Registries } from "./passes/linker.js";
+import { formatSolverReport } from "./report/solverReport.js";
+import { expandSideCaseTemplate } from "./templates/templateExpander.js";
 
 function loadRegistries(registriesDir: string): Registries {
   const curRaw = parseYaml(fs.readFileSync(path.join(registriesDir, "curriculum.yaml"), "utf8"));
@@ -32,6 +34,16 @@ function getFlag(args: string[], flag: string): string | undefined {
   return idx !== -1 ? args[idx + 1] : undefined;
 }
 
+function resolveContainedPath(baseDir: string, relTarget: string): string {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(resolvedBase, relTarget);
+  const rel = path.relative(resolvedBase, resolvedTarget);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`Unsafe output/input path '${relTarget}' escapes base directory '${resolvedBase}'.`);
+  }
+  return resolvedTarget;
+}
+
 async function run(): Promise<void> {
   const args = process.argv.slice(2);
   const cmd = args[0];
@@ -45,8 +57,11 @@ async function run(): Promise<void> {
     },
   });
 
-  if (!cmd || !target || (cmd !== "compile" && cmd !== "pack")) {
-    console.error("Usage: casec <compile <file.case.md> | pack <casebook-dir>> --registries <dir> [--out <path>]");
+  const validCmds = new Set(["compile", "pack", "report", "expand", "watch"]);
+  if (!cmd || !target || !validCmds.has(cmd)) {
+    console.error(
+      "Usage: casec <compile | pack | report | expand | watch> <path> --registries <dir> [--out <path>]"
+    );
     process.exit(1);
   }
 
@@ -58,7 +73,7 @@ async function run(): Promise<void> {
 
   const registries = loadRegistries(path.resolve(registriesDir));
 
-  if (cmd === "compile") {
+  if (cmd === "compile" || cmd === "report") {
     const absFile = path.resolve(target);
     const source = fs.readFileSync(absFile, "utf8");
     const result = compileCasefile({
@@ -71,18 +86,91 @@ async function run(): Promise<void> {
     for (const d of result.diagnostics) {
       console.error(formatDiagnostic(d));
     }
-    if (!result.ok || !result.json) {
+    if (!result.ok || !result.json || !result.program) {
       process.exit(1);
     }
 
+    const outputText =
+      cmd === "report" ? formatSolverReport(result.program, result.diagnostics) : result.json;
     const outPath = getFlag(args, "--out");
     if (outPath) {
       fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
-      fs.writeFileSync(path.resolve(outPath), result.json, "utf8");
-      console.log(`Compiled ${path.basename(absFile)} -> ${outPath}`);
+      fs.writeFileSync(path.resolve(outPath), outputText, "utf8");
+      console.log(`${cmd === "report" ? "Report" : "Compiled"} ${path.basename(absFile)} -> ${outPath}`);
     } else {
-      process.stdout.write(result.json);
+      process.stdout.write(outputText);
     }
+    return;
+  }
+
+  if (cmd === "expand") {
+    const absFile = path.resolve(target);
+    const templateYaml = fs.readFileSync(absFile, "utf8");
+    const expanded = expandSideCaseTemplate(templateYaml, registries, path.basename(absFile));
+    for (const d of expanded.diagnostics) {
+      console.error(formatDiagnostic(d));
+    }
+    if (!expanded.ok) {
+      process.exit(1);
+    }
+    const outDir = path.resolve(getFlag(args, "--out") ?? path.join(path.dirname(absFile), "dist"));
+    fs.mkdirSync(outDir, { recursive: true });
+    for (const inst of expanded.instances) {
+      if (inst.result.json) {
+        const outPath = resolveContainedPath(outDir, `${inst.id}.case.json`);
+        fs.writeFileSync(outPath, inst.result.json, "utf8");
+      }
+    }
+    console.log(`Expanded ${expanded.instances.length} side case(s) into ${outDir}`);
+    return;
+  }
+
+  if (cmd === "watch") {
+    const absFile = path.resolve(target);
+    const watchDir = path.dirname(absFile);
+    const watchBase = path.basename(absFile);
+    const outPath = getFlag(args, "--out");
+    const compileOnce = () => {
+      try {
+        const source = fs.readFileSync(absFile, "utf8");
+        const result = compileCasefile({
+          source,
+          file: watchBase,
+          registries,
+          logger,
+        });
+        console.log(`\n[${new Date().toLocaleTimeString()}] Recompiling ${watchBase}...`);
+        for (const d of result.diagnostics) {
+          console.error(formatDiagnostic(d));
+        }
+        if (result.ok && result.program && result.json) {
+          if (outPath) {
+            fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+            fs.writeFileSync(path.resolve(outPath), result.json, "utf8");
+          }
+          console.log(formatSolverReport(result.program, result.diagnostics));
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    compileOnce();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const watcher = fs.watch(watchDir, (_eventType, filename) => {
+      if (filename && path.basename(filename.toString()) !== watchBase) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(compileOnce, 120);
+    });
+    watcher.on("error", (err) => {
+      console.error(`Watcher error for ${absFile}:`, err);
+    });
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      watcher.close();
+      process.exit(0);
+    };
+    process.once("SIGINT", cleanup);
+    process.once("SIGTERM", cleanup);
     return;
   }
 
@@ -98,7 +186,7 @@ async function run(): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
 
   for (const entry of manifest.cases) {
-    const casePath = path.join(casebookDir, entry.file);
+    const casePath = resolveContainedPath(casebookDir, entry.file);
     const source = fs.readFileSync(casePath, "utf8");
     const res = compileCasefile({
       source,
@@ -131,7 +219,8 @@ async function run(): Promise<void> {
     }
 
     const outFileName = entry.file.replace(/\.case\.md$/, ".case.json");
-    fs.writeFileSync(path.join(outDir, outFileName), res.json, "utf8");
+    const outCasePath = resolveContainedPath(outDir, outFileName);
+    fs.writeFileSync(outCasePath, res.json, "utf8");
     const caseTitle = res.program.strings[hdr.titleKey] ?? hdr.id;
     artifacts.push({
       id: entry.id,

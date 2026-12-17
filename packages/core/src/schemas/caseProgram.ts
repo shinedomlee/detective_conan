@@ -78,6 +78,7 @@ export const InstructionSchema = z.discriminatedUnion("op", [
     questionKey: z.string(),
     confidence: z.boolean(),
     allowCantTell: z.boolean().optional(),
+    cantTellExpected: z.boolean().optional(),
     outcomes: z.record(z.string(), z.string()),
   }),
   z.object({
@@ -274,8 +275,36 @@ export type PackManifest = z.output<typeof PackManifestSchema>;
 export const PlayerSettingsSchema = z.object({
   readAloud: z.boolean().default(true),
   textSize: z.enum(["s", "m", "l"]).default("m"),
+  sessionReminderMinutes: z.number().int().min(5).max(120).optional(),
 });
 export type PlayerSettings = z.output<typeof PlayerSettingsSchema>;
+
+export const MasteryStatusSchema = z.enum([
+  "not_started",
+  "practising",
+  "mastered",
+  "due_for_review",
+]);
+export type MasteryStatus = z.output<typeof MasteryStatusSchema>;
+
+export const UnitMasterySchema = z.object({
+  unitId: z.string().min(1),
+  status: MasteryStatusSchema,
+  cleanSolveCount: z.number().int().nonnegative(),
+  distinctSettings: z.array(z.string().min(1)),
+  hasProvedChain: z.boolean(),
+  spanDays: z.number().nonnegative(),
+  latestSolveAt: z.string().min(1).nullable(),
+  missingCriteria: z.array(z.string().min(1)),
+});
+export type UnitMastery = z.output<typeof UnitMasterySchema>;
+
+export const ParentPinRecordSchema = z.object({
+  saltHex: z.string().min(8),
+  hashHex: z.string().regex(/^[0-9a-f]{64}$/),
+  updatedAt: z.string().min(1),
+});
+export type ParentPinRecord = z.output<typeof ParentPinRecordSchema>;
 
 export const ProfileSchema = z.object({
   id: z.string().min(1),

@@ -7,7 +7,7 @@ import type {
   SourceMapEntry,
 } from "@dc/core";
 import type { BodyNodeAst, OutcomeBranchAst } from "../parser/casefileParser.js";
-import type { LinkedCasefile, Registries } from "../passes/linker.js";
+import { extractWorldCollections, type LinkedCasefile, type Registries } from "../passes/linker.js";
 
 function sortKeysDeep(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -35,16 +35,7 @@ export function canonicalStringify(value: unknown): string {
 }
 
 function getWorldCollections(linked: LinkedCasefile): CompiledWorld["collections"] {
-  const collections: CompiledWorld["collections"] = {};
-  const world = linked.frontmatter.world;
-  if (!world) return collections;
-  for (const [key, val] of Object.entries(world)) {
-    if (key === "shown" || key === "unknown" || key === "truth" || key === "order") continue;
-    if (val && typeof val === "object" && !Array.isArray(val)) {
-      collections[key] = val as Record<string, Record<string, string | number | boolean>>;
-    }
-  }
-  return collections;
+  return extractWorldCollections(linked.frontmatter);
 }
 
 export function buildCompiledWorld(
@@ -366,16 +357,7 @@ export function emitCaseProgram(
         ];
 
         const fallbackTraps = new Map<string, string>();
-        if (linkedInt.component === "classify@1") {
-          const items = (linkedInt.config["items"] as Array<{ traps?: Record<string, string> }>) ?? [];
-          for (const item of items) {
-            for (const trapId of Object.values(item.traps ?? {})) {
-              const unitPrefix = trapId.split("-")[0] ?? "";
-              const defFeedback = registries.curriculum.units[unitPrefix]?.traps[trapId]?.defaultFeedback;
-              if (defFeedback) fallbackTraps.set(trapId, defFeedback);
-            }
-          }
-        }
+        collectFallbackTraps(linkedInt.component, linkedInt.config, registries, fallbackTraps);
 
         const outcomesMap: Record<string, string> = {};
         emit(
@@ -419,6 +401,7 @@ export function emitCaseProgram(
           : `Who is ${node.unknown}?`;
         const confidence = node.rawConfig["confidence"] !== false;
         const allowCantTell = node.rawConfig["allowCantTell"] === true;
+        const cantTellExpected = node.rawConfig["cantTellExpected"] === true;
         const outcomesMap: Record<string, string> = {};
 
         emit(
@@ -429,6 +412,7 @@ export function emitCaseProgram(
             questionKey: addString(beat, qText),
             confidence,
             ...(allowCantTell ? { allowCantTell: true } : {}),
+            ...(cantTellExpected ? { cantTellExpected: true } : {}),
             outcomes: outcomesMap,
           },
           node.span.line,
@@ -538,5 +522,146 @@ function extractConfigStrings(
         : {}),
     };
   }
+  if (componentId === "venn@1") {
+    const circles = (config["circles"] as Array<{ id: string; label: string }>) ?? [];
+    const items =
+      (config["items"] as Array<{
+        text: string;
+        answer: string;
+        locked?: boolean;
+        traps?: Record<string, string>;
+      }>) ?? [];
+    return {
+      ...(typeof config["prompt"] === "string" ? { promptKey: addString(beat, config["prompt"]) } : {}),
+      circles: circles.map((c) => ({ id: c.id, labelKey: addString(beat, c.label) })),
+      items: items.map((it) => ({
+        textKey: addString(beat, it.text),
+        answer: it.answer,
+        ...(it.locked ? { locked: true } : {}),
+        ...(it.traps !== undefined ? { traps: { ...it.traps } } : {}),
+      })),
+    };
+  }
+  if (componentId === "segment@1") {
+    const items =
+      (config["items"] as Array<{
+        tokens: string[];
+        splitAfter: number;
+        leftLabel?: string;
+        rightLabel?: string;
+        locked?: boolean;
+        traps?: Record<string, string>;
+      }>) ?? [];
+    return {
+      ...(typeof config["prompt"] === "string" ? { promptKey: addString(beat, config["prompt"]) } : {}),
+      items: items.map((it) => ({
+        tokenKeys: it.tokens.map((tok) => addString(beat, tok)),
+        splitAfter: it.splitAfter,
+        ...(it.leftLabel !== undefined ? { leftLabelKey: addString(beat, it.leftLabel) } : {}),
+        ...(it.rightLabel !== undefined ? { rightLabelKey: addString(beat, it.rightLabel) } : {}),
+        ...(it.locked ? { locked: true } : {}),
+        ...(it.traps !== undefined ? { traps: { ...it.traps } } : {}),
+      })),
+    };
+  }
+  if (componentId === "timeline@1") {
+    const slots = config["slots"] as string[] | undefined;
+    const win = config["window"] as { startIndex: number; endIndex: number; label: string } | undefined;
+    const events =
+      (config["events"] as Array<{
+        id: string;
+        text: string;
+        position: number;
+        locked?: boolean;
+        traps?: Record<string, string>;
+      }>) ?? [];
+    return {
+      ...(typeof config["prompt"] === "string" ? { promptKey: addString(beat, config["prompt"]) } : {}),
+      ...(Array.isArray(slots) ? { slotKeys: slots.map((s) => addString(beat, s)) } : {}),
+      ...(win
+        ? {
+            window: {
+              startIndex: win.startIndex,
+              endIndex: win.endIndex,
+              labelKey: addString(beat, win.label),
+            },
+          }
+        : {}),
+      events: events.map((ev) => ({
+        id: ev.id,
+        textKey: addString(beat, ev.text),
+        position: ev.position,
+        ...(ev.locked ? { locked: true } : {}),
+        ...(ev.traps !== undefined ? { traps: { ...ev.traps } } : {}),
+      })),
+    };
+  }
+  if (componentId === "grid@1") {
+    const rows = (config["rows"] as Array<{ id: string; label: string }>) ?? [];
+    const cols = (config["cols"] as Array<{ id: string; label: string }>) ?? [];
+    return {
+      ...(typeof config["prompt"] === "string" ? { promptKey: addString(beat, config["prompt"]) } : {}),
+      rows: rows.map((r) => ({ id: r.id, labelKey: addString(beat, r.label) })),
+      cols: cols.map((c) => ({ id: c.id, labelKey: addString(beat, c.label) })),
+      solution: { ...((config["solution"] as Record<string, string>) ?? {}) },
+      ...(Array.isArray(config["givens"]) ? { givens: [...(config["givens"] as unknown[])] } : {}),
+      ...(config["traps"] !== undefined ? { traps: { ...(config["traps"] as Record<string, string>) } } : {}),
+    };
+  }
+  if (componentId === "suppose@1") {
+    const statements =
+      (config["statements"] as Array<{
+        id: string;
+        speaker: string;
+        text: string;
+        clashesWith?: string[];
+      }>) ?? [];
+    return {
+      ...(typeof config["prompt"] === "string" ? { promptKey: addString(beat, config["prompt"]) } : {}),
+      statements: statements.map((st) => ({
+        id: st.id,
+        speaker: st.speaker,
+        textKey: addString(beat, st.text),
+        clashesWith: [...(st.clashesWith ?? [])],
+      })),
+      answer: config["answer"],
+      ...(config["traps"] !== undefined ? { traps: { ...(config["traps"] as Record<string, string>) } } : {}),
+    };
+  }
   return { ...config };
+}
+
+function collectFallbackTraps(
+  componentId: string,
+  config: Record<string, unknown>,
+  registries: Registries,
+  out: Map<string, string>
+): void {
+  const registerTrap = (trapId: string) => {
+    const unitPrefix = trapId.split("-")[0] ?? "";
+    const defFeedback = registries.curriculum.units[unitPrefix]?.traps[trapId]?.defaultFeedback;
+    if (defFeedback) out.set(trapId, defFeedback);
+  };
+
+  if (componentId === "grid@1" || componentId === "suppose@1") {
+    const traps = (config["traps"] as Record<string, string> | undefined) ?? {};
+    for (const trapId of Object.values(traps)) registerTrap(trapId);
+    return;
+  }
+
+  if (
+    componentId === "classify@1" ||
+    componentId === "venn@1" ||
+    componentId === "segment@1" ||
+    componentId === "timeline@1"
+  ) {
+    const field = componentId === "timeline@1" ? "events" : "items";
+    const items = (config[field] as Array<{ locked?: boolean; traps?: Record<string, string> }>) ?? [];
+    for (const item of items) {
+      if (item.locked) continue;
+      for (const trapId of Object.values(item.traps ?? {})) {
+        registerTrap(trapId);
+      }
+    }
+  }
 }

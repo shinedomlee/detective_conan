@@ -146,4 +146,214 @@ describe("Pure Step VM (stepVm)", () => {
     expect(state.pc).toBe(proveLabelPc);
     expect(state.safeReturnPc).toBe(proveLabelPc);
   });
+
+  it("handles allowCantTell accusations honestly based on unlocked proof sets", () => {
+    const program = loadCase1Program();
+    const policy = getTeachingPolicy("R1");
+    const accusePc = program.program.findIndex((i) => i.op === "accuse");
+    expect(accusePc).toBeGreaterThan(-1);
+
+    const cantTellProg: CaseProgramV1 = {
+      ...program,
+      program: program.program.map((ins, idx) =>
+        idx === accusePc && ins.op === "accuse" ? { ...ins, allowCantTell: true } : ins
+      ),
+    };
+
+    const base = initVM({ profileId: "chris", program: cantTellProg, policy }).state;
+    const cantTellState = {
+      ...base,
+      pc: accusePc,
+      tools: { ...base.tools, clues: ["K1"] },
+      interactionState: {
+        stepId: "accuse_owner",
+        attempts: 0,
+        hintsUsed: 0,
+        draft: {},
+        workedIndices: [],
+        wrongIndices: [],
+        activeHintKey: null,
+        activeHintWorkedNote: null,
+        watsonIntercepted: false,
+      },
+    };
+
+    // Before K2, only K1 is unlocked -> "cant_tell" succeeds cleanly with 0 star cost
+    const okRes = reduceVM(
+      cantTellState,
+      { type: "SUBMIT_ACCUSE", answer: "cant_tell", attachedClues: ["K1"] },
+      cantTellProg,
+      policy
+    );
+    expect(okRes.state.lastResult?.status).toBe("correct");
+    expect(okRes.state.reputationStars).toBe(3);
+
+    // Once both K1 and K2 are unlocked, "cant_tell" is wrong and costs 1 star
+    const wrongRes = reduceVM(
+      { ...cantTellState, tools: { ...cantTellState.tools, clues: ["K1", "K2"] } },
+      { type: "SUBMIT_ACCUSE", answer: "cant_tell", attachedClues: ["K1", "K2"] },
+      cantTellProg,
+      policy
+    );
+    expect(wrongRes.state.lastResult?.status).toBe("wrong");
+    expect(wrongRes.state.reputationStars).toBe(2);
+  });
+
+  it("initializes drafts, applies Level-3 @worked-item hints, and evaluates all 5 M2 components", () => {
+    const policy = getTeachingPolicy("R1");
+    const baseProgram = loadCase1Program();
+
+    function makeSingleComponentProgram(component: string, config: Record<string, unknown>): {
+      prog: CaseProgramV1;
+      pc: number;
+    } {
+      const idx = baseProgram.program.findIndex((i) => i.op === "interact" && i.mode === "play");
+      const orig = baseProgram.program[idx] as Extract<CaseProgramV1["program"][number], { op: "interact" }>;
+      const updated = {
+        ...baseProgram,
+        program: baseProgram.program.map((ins, i) =>
+          i === idx
+            ? {
+                ...orig,
+                component,
+                config,
+                hints: ["s.hint1", "s.hint2", "@worked-item"],
+              }
+            : ins
+        ),
+        strings: {
+          ...baseProgram.strings,
+          "s.hint1": "First hint.",
+          "s.hint2": "Second hint.",
+          "s.v1": "Venn item 1",
+          "s.v2": "Venn item 2",
+          "s.seg1a": "Wait,",
+          "s.seg1b": "later.",
+          "s.tl1": "First",
+          "s.tl2": "Second",
+          "s.r1": "Ali",
+          "s.r2": "Mei",
+          "s.st1": "Quote 1",
+          "s.st2": "Quote 2",
+        },
+      };
+      return { prog: updated, pc: idx };
+    }
+
+    function stateAtInteract(prog: CaseProgramV1, pc: number) {
+      const { state } = initVM({ profileId: "chris", program: prog, policy });
+      const instr = prog.program[pc] as Extract<CaseProgramV1["program"][number], { op: "interact" }>;
+      return reduceVM(
+        {
+          ...state,
+          pc,
+          interactionState: null,
+        },
+        { type: "JUMP_TO_LABEL", label: `__retry_${instr.id}` },
+        prog,
+        policy
+      ).state;
+    }
+
+    function submitAnswer(state: ReturnType<typeof stateAtInteract>, prog: CaseProgramV1, answer: unknown) {
+      return reduceVM(
+        state,
+        {
+          type: "SUBMIT_INTERACTION",
+          result: { status: "correct", traps: [], answer, attempts: 1, hintsUsed: 0, durationMs: 500 },
+        },
+        prog,
+        policy
+      ).state;
+    }
+
+    // 1) grid@1: double-ticked row (correct + wrong col) gets cleaned up by @worked-item hint, then passes
+    const gridCase = makeSingleComponentProgram("grid@1", {
+      rows: [
+        { id: "ali", labelKey: "s.r1" },
+        { id: "mei", labelKey: "s.r2" },
+      ],
+      cols: [
+        { id: "osaka", labelKey: "s.tl1" },
+        { id: "tokyo", labelKey: "s.tl2" },
+      ],
+      solution: { ali: "osaka", mei: "tokyo" },
+    });
+    let gridState = stateAtInteract(gridCase.prog, gridCase.pc);
+    expect(gridState.interactionState?.draft).toEqual({ marks: {} });
+    // Hint 1 -> Hint 2 -> Hint 3 (@worked-item)
+    gridState = reduceVM(
+      {
+        ...gridState,
+        interactionState: {
+          ...gridState.interactionState!,
+          hintsUsed: 2,
+          draft: { marks: { "ali:osaka": "tick", "ali:tokyo": "tick", "mei:osaka": "cross", "mei:tokyo": "tick" } },
+        },
+      },
+      { type: "REQUEST_HINT" },
+      gridCase.prog,
+      policy
+    ).state;
+    expect(gridState.interactionState?.workedIndices).toEqual([0]);
+    const gridMarks = (gridState.interactionState?.draft as { marks: Record<string, string> }).marks;
+    expect(gridMarks["ali:osaka"]).toBe("tick");
+    expect(gridMarks["ali:tokyo"]).toBe("cross");
+    const gridAfter = submitAnswer(gridState, gridCase.prog, gridState.interactionState?.draft);
+    expect(gridAfter.lastResult?.status).toBe("correct");
+
+    // 2) venn@1, segment@1, timeline@1, suppose@1 createInitialDraft + SUBMIT_INTERACTION
+    const vennCase = makeSingleComponentProgram("venn@1", {
+      circles: [
+        { id: "a", labelKey: "s.tl1" },
+        { id: "b", labelKey: "s.tl2" },
+      ],
+      items: [
+        { textKey: "s.v1", answer: "a", locked: true },
+        { textKey: "s.v2", answer: "a+b", traps: { neither: "F2-T1" } },
+      ],
+    });
+    let vennState = stateAtInteract(vennCase.prog, vennCase.pc);
+    expect(vennState.interactionState?.draft).toEqual({ assignments: { 0: "a" } });
+    vennState = submitAnswer(vennState, vennCase.prog, { assignments: { 0: "a", 1: "a+b" } });
+    expect(vennState.lastResult?.status).toBe("correct");
+
+    const segCase = makeSingleComponentProgram("segment@1", {
+      items: [{ tokenKeys: ["s.seg1a", "s.seg1b"], splitAfter: 0 }],
+    });
+    let segState = stateAtInteract(segCase.prog, segCase.pc);
+    segState = reduceVM(
+      { ...segState, interactionState: { ...segState.interactionState!, hintsUsed: 2 } },
+      { type: "REQUEST_HINT" },
+      segCase.prog,
+      policy
+    ).state;
+    expect(segState.interactionState?.activeHintWorkedNote).toBeNull();
+    segState = submitAnswer(segState, segCase.prog, { splits: { 0: 0 } });
+    expect(segState.lastResult?.status).toBe("correct");
+
+    const tlCase = makeSingleComponentProgram("timeline@1", {
+      events: [
+        { id: "e1", textKey: "s.tl1", position: 0, locked: true },
+        { id: "e2", textKey: "s.tl2", position: 1 },
+      ],
+    });
+    let tlState = stateAtInteract(tlCase.prog, tlCase.pc);
+    expect(tlState.interactionState?.draft).toEqual({ placements: { e1: 0 } });
+    tlState = submitAnswer(tlState, tlCase.prog, { placements: { e1: 0, e2: 1 } });
+    expect(tlState.lastResult?.status).toBe("correct");
+
+    const supCase = makeSingleComponentProgram("suppose@1", {
+      statements: [
+        { id: "s1", speaker: "ali", textKey: "s.st1", clashesWith: ["s2"] },
+        { id: "s2", speaker: "mei", textKey: "s.st2", clashesWith: ["s1"] },
+      ],
+      answer: "s2",
+      traps: { s1: "D3-T1" },
+    });
+    let supState = stateAtInteract(supCase.prog, supCase.pc);
+    expect(supState.interactionState?.draft).toEqual({ selectedId: null });
+    supState = submitAnswer(supState, supCase.prog, { selectedId: "s2" });
+    expect(supState.lastResult?.status).toBe("correct");
+  });
 });

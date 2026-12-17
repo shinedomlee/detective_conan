@@ -46,7 +46,7 @@ describe("Case 1 (cb1-01-lost-boarding-pass.case.md) end-to-end compilation", ()
     });
     const elapsedMs = performance.now() - start;
 
-    expect(res.diagnostics).toEqual([]);
+    expect(res.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(res.ok).toBe(true);
     expect(res.program).not.toBeNull();
     expect(elapsedMs).toBeLessThan(50);
@@ -148,6 +148,7 @@ describe("Case 1 (cb1-01-lost-boarding-pass.case.md) end-to-end compilation", ()
       "::: accuse owner",
       "question: Mid-case check?",
       "allowCantTell: true",
+      "cantTellExpected: true",
       ":::",
       "@clue K2",
       "::: interact eliminate passengers",
@@ -164,7 +165,7 @@ describe("Case 1 (cb1-01-lost-boarding-pass.case.md) end-to-end compilation", ()
     ].join("\n");
 
     const res = compileCasefile({ source: multiAccuseSrc, file: "multi.case.md", registries });
-    expect(res.diagnostics).toEqual([]);
+    expect(res.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(res.ok).toBe(true);
     const prog = res.program!;
     expect(prog.labels["__retry_accuse_owner"]).toBeDefined();

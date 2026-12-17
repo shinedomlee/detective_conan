@@ -7,7 +7,9 @@ import {
 import type { Diagnostic } from "./diagnostics.js";
 import { buildCompiledWorld, canonicalStringify, emitCaseProgram } from "./emit/emitter.js";
 import { parseCasefile } from "./parser/casefileParser.js";
+import { analyzeCaseCfg, collectAccuseClueSets } from "./passes/cfgAnalyzer.js";
 import { linkCasefile, type Registries } from "./passes/linker.js";
+import { lintReadability } from "./passes/readabilityLint.js";
 import { EpistemicBacktrackingSolver, type SolverPort } from "./solver/epistemicSolver.js";
 
 export interface CompileInput {
@@ -49,16 +51,22 @@ export function compileCasefile(input: CompileInput): CompileResult {
     return { ok: false, program: null, json: null, diagnostics };
   }
 
-  // Pass 3: Epistemic solver & minimal proof-set enumeration
+  // Pass 3: Epistemic solver & minimal proof-set enumeration (using CFG may-revealed clues)
   const noopTextKey = () => "s.solver.temp";
   const compiledWorld = buildCompiledWorld(linkedRes.linked, noopTextKey);
   let proofs: CaseProgramV1["proofs"] = {};
 
   if (compiledWorld && linkedRes.linked.accusations.length > 0) {
+    const draftProgram = emitCaseProgram(linkedRes.linked, {}, input.registries);
+    const { mayByAccuseId } = collectAccuseClueSets(draftProgram);
+    const cfgAccusations = linkedRes.linked.accusations.map((acc) => ({
+      ...acc,
+      revealedCluesBefore: mayByAccuseId.get(acc.id) ?? acc.revealedCluesBefore,
+    }));
     const solveOut = solver.solve({
       file: input.file,
       world: compiledWorld,
-      accusations: linkedRes.linked.accusations,
+      accusations: cfgAccusations,
     });
     diagnostics.push(...solveOut.diagnostics);
     if (solveOut.diagnostics.some((d) => d.severity === "error")) {
@@ -89,6 +97,19 @@ export function compileCasefile(input: CompileInput): CompileResult {
       });
     }
     logger.error("compiler", `Emitted CaseProgram failed schema validation for ${input.file}`);
+    return { ok: false, program: null, json: null, diagnostics };
+  }
+
+  const cfgDiagnostics = analyzeCaseCfg(schemaCheck.data, input.file);
+  diagnostics.push(...cfgDiagnostics);
+
+  const lintDiagnostics = lintReadability(schemaCheck.data, input.file);
+  diagnostics.push(...lintDiagnostics);
+
+  if (diagnostics.some((d) => d.severity === "error")) {
+    logger.warn("compiler", `Post-emit CFG/fair-play check failed for ${input.file}`, {
+      errors: diagnostics.filter((d) => d.severity === "error").length,
+    });
     return { ok: false, program: null, json: null, diagnostics };
   }
 
