@@ -46,6 +46,26 @@ export const COMPONENT_LOADERS: Record<string, AnyComponentLoader> = {
       default: m.SupposeComponent as React.ComponentType<ComponentHostProps<never>>,
     }))
   ),
+  "choose@1": React.lazy(() =>
+    import("../components/choose/ChooseComponent.js").then((m) => ({
+      default: m.ChooseComponent as React.ComponentType<ComponentHostProps<never>>,
+    }))
+  ),
+  "link@1": React.lazy(() =>
+    import("../components/link/LinkComponent.js").then((m) => ({
+      default: m.LinkComponent as React.ComponentType<ComponentHostProps<never>>,
+    }))
+  ),
+  "probe@1": React.lazy(() =>
+    import("../components/probe/ProbeComponent.js").then((m) => ({
+      default: m.ProbeComponent as React.ComponentType<ComponentHostProps<never>>,
+    }))
+  ),
+  "meter@1": React.lazy(() =>
+    import("../components/meter/MeterComponent.js").then((m) => ({
+      default: m.MeterComponent as React.ComponentType<ComponentHostProps<never>>,
+    }))
+  ),
 };
 
 export const AVAILABLE_COMPONENTS: ReadonlySet<string> = new Set(Object.keys(COMPONENT_LOADERS));

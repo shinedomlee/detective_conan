@@ -129,7 +129,7 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
 
   const assignItem = (idx: number, regionId: string) => {
     const item = config.items[idx];
-    if (!item || item.locked || workedSet.has(idx)) return;
+    if (mode === "review" || !item || item.locked || workedSet.has(idx)) return;
     setValidationMsg(null);
     const next = { ...assignmentsRef.current, [idx]: regionId };
     assignmentsRef.current = next;
@@ -214,9 +214,12 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
     const item = config.items[idx]!;
     const text = resolveText(item.textKey);
     const isLocked = Boolean(item.locked || workedSet.has(idx));
+    const isReadOnly = isLocked || mode === "review";
     const isWrong = wrongSet.has(idx);
     const isSelected = selectedId === String(idx);
-    const placed = assignments[idx] && assignments[idx] !== "unplaced";
+    const currentRegion = assignments[idx];
+    const placed = currentRegion && currentRegion !== "unplaced";
+    const matchedReview = currentRegion === item.answer;
 
     return (
       <div
@@ -227,18 +230,23 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
         <button
           type="button"
           className="draggable-card__handle"
-          disabled={isLocked}
+          disabled={isReadOnly}
           aria-pressed={isSelected}
-          aria-label={isLocked ? `${text} (locked example)` : `${text}. Tap to select, or drag to a Venn region.`}
-          onPointerDown={!isLocked ? (e) => startPointerDrag(String(idx), text, e) : undefined}
-          onClick={!isLocked ? () => handleItemClick(String(idx), text) : undefined}
+          aria-label={isReadOnly ? `${text} (read only)` : `${text}. Tap to select, or drag to a Venn region.`}
+          onPointerDown={!isReadOnly ? (e) => startPointerDrag(String(idx), text, e) : undefined}
+          onClick={!isReadOnly ? () => handleItemClick(String(idx), text) : undefined}
         >
           <span>{text}</span>
           {isLocked && <span className="pill-badge pill-badge--amber">{item.locked ? "Demo locked" : "Worked hint"}</span>}
           {isWrong && <span className="pill-badge pill-badge--crimson">Check clues</span>}
+          {mode === "review" && (
+            <span className={`pill-badge ${matchedReview ? "pill-badge--emerald" : "pill-badge--crimson"}`}>
+              {matchedReview ? "Matched" : `Correct: ${formatRegionTitle(item.answer, labelMap)}`}
+            </span>
+          )}
         </button>
         <div style={{ display: "flex", gap: "0.3rem", flexShrink: 0 }}>
-          {placed && !isLocked && (
+          {placed && !isReadOnly && (
             <button
               type="button"
               className="control-btn"
@@ -278,14 +286,18 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
 
       <div>
         <div className="field-kicker">
-          {selectedId !== null ? "Now tap a region below to place your selected card:" : "Drag a card onto a region — or tap a card, then tap its region:"}
+          {mode === "review"
+            ? "Placed regions (read-only):"
+            : selectedId !== null
+              ? "Now tap a region below to place your selected card:"
+              : "Drag a card onto a region — or tap a card, then tap its region:"}
         </div>
         <div
           className="unsorted-tray"
           data-drop-zone="unplaced"
           data-testid="venn-unsorted-tray"
           onClick={(e) => {
-            if (selectedId !== null && e.target === e.currentTarget) handleZoneClick("unplaced");
+            if (mode !== "review" && selectedId !== null && e.target === e.currentTarget) handleZoneClick("unplaced");
           }}
         >
           {unplaced.length === 0 ? (
@@ -313,6 +325,7 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
               <button
                 type="button"
                 className="comic-btn"
+                disabled={mode === "review"}
                 style={{ width: "100%", justifyContent: "space-between", background: isOver ? "var(--comic-cobalt)" : "var(--comic-tint)", color: isOver ? "#FFFFFF" : "var(--comic-ink)", boxShadow: "none" }}
                 onClick={() => handleZoneClick(regionId)}
               >

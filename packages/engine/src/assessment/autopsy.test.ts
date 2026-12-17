@@ -200,4 +200,33 @@ describe("Reasoning Autopsy & Replay (EN-07, PC-06, TA-11)", () => {
     expect(byClue.get("K1")).toBe("ignored");
     expect(byClue.get("K2")).toBe("ignored");
   });
+
+  it("deduplicates watsonRatings per stepId keeping the latest co-play rating", () => {
+    const program = loadCase1Program();
+    const accusePc = program.program.findIndex((i) => i.op === "accuse");
+    const events: PlayEvent[] = [
+      makeEvent({
+        eventId: "w-1",
+        stepId: "accuse_owner",
+        pc: accusePc,
+        eventKind: "watson_coplay",
+        watsonRating: "needs_work",
+        timestamp: "2026-12-17T11:00:00.000Z",
+      }),
+      makeEvent({
+        eventId: "a-1",
+        stepId: "accuse_owner",
+        pc: accusePc,
+        eventKind: "accuse",
+        watsonRating: "clear",
+        status: "correct",
+        proofStatus: "proved",
+        attachedClues: ["K1", "K2"],
+        timestamp: "2026-12-17T11:01:00.000Z",
+      }),
+    ];
+    const autopsy = buildReasoningAutopsy(program, events, { profileId: "chris" });
+    expect(autopsy.watsonRatings).toHaveLength(1);
+    expect(autopsy.watsonRatings[0]).toMatchObject({ stepId: "accuse_owner", rating: "clear" });
+  });
 });

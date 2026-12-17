@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CompiledEliminateConfigSchema, type CompiledEliminateConfig } from "@dc/core";
-import { evaluateEliminate, getVisibleEntityAttributes } from "@dc/engine";
+import { evaluateEliminate, getVisibleEntityAttributes, resolveExpectedSurvivors } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
 
 const SUSPECT_COLORS: Record<string, { coat: string; skin: string; cap: string | null }> = {
@@ -10,6 +10,9 @@ const SUSPECT_COLORS: Record<string, { coat: string; skin: string; cap: string |
   nina: { coat: "#0D9488", skin: "#FDE68A", cap: null },
   tomas: { coat: "#EA580C", skin: "#FED7AA", cap: "#FACC15" },
   leo: { coat: "#4338CA", skin: "#FDE68A", cap: null },
+  prof_lim: { coat: "#0F766E", skin: "#FDE68A", cap: null },
+  chef_hana: { coat: "#F8FAFC", skin: "#FED7AA", cap: "#FFFFFF" },
+  sam: { coat: "#CA8A04", skin: "#FDE68A", cap: "#1D4ED8" },
 };
 
 function parseDraftEliminated(
@@ -24,6 +27,7 @@ function parseDraftEliminated(
 
 export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateConfig>> = ({
   config: rawConfig,
+  mode,
   initialDraft,
   context,
   resolveText,
@@ -54,7 +58,7 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
   }, [entityIds, initialDraft, workedIndices]);
 
   const toggleEntity = (idx: number, entityId: string) => {
-    if (workedSet.has(idx)) return;
+    if (mode === "review" || workedSet.has(idx)) return;
     const prev = eliminatedRef.current;
     const next = prev.includes(entityId)
       ? prev.filter((id) => id !== entityId)
@@ -77,6 +81,11 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
     });
   };
 
+  const expectedSurvivorSet = useMemo(
+    () => (world ? new Set(resolveExpectedSurvivors(config, world)) : new Set<string>()),
+    [config, world]
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }} data-testid="eliminate-board">
       {config.promptKey && (
@@ -88,8 +97,11 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
       <div className="suspects-grid">
         {entityIds.map((entityId, idx) => {
           const isLocked = workedSet.has(idx);
+          const isReadOnly = isLocked || mode === "review";
           const isWrong = wrongSet.has(idx);
           const isEliminated = eliminated.includes(entityId);
+          const shouldSurvive = expectedSurvivorSet.has(entityId);
+          const matchedInReview = isEliminated ? !shouldSurvive : shouldSurvive;
           const actorName =
             context?.cast?.[entityId]?.name ?? entityId.charAt(0).toUpperCase() + entityId.slice(1);
           const visibleAttrs = world
@@ -107,7 +119,7 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
               type="button"
               data-testid={`suspect-card-${entityId}`}
               aria-pressed={isEliminated}
-              disabled={isLocked}
+              disabled={isReadOnly}
               className="comic-panel-sm"
               onClick={() => toggleEntity(idx, entityId)}
               style={{
@@ -117,7 +129,7 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
                 alignItems: "center",
                 gap: "0.75rem",
                 minHeight: "76px",
-                cursor: isLocked ? "default" : "pointer",
+                cursor: isReadOnly ? "default" : "pointer",
                 borderColor: isWrong ? "var(--comic-crimson)" : "var(--comic-ink)",
                 background: isWrong
                   ? "var(--comic-crimson-soft)"
@@ -211,6 +223,11 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
                         Ruled out
                       </span>
                     )}
+                    {mode === "review" && (
+                      <span className={`pill-badge ${matchedInReview ? "pill-badge--emerald" : "pill-badge--crimson"}`}>
+                        {shouldSurvive ? "Expected: Keep" : "Expected: Cross out"}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--comic-muted)", marginTop: "0.2rem" }}>
@@ -224,16 +241,18 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
         })}
       </div>
 
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        <button
-          type="button"
-          data-testid="eliminate-submit-btn"
-          className="comic-btn comic-btn--primary"
-          onClick={handleSubmit}
-        >
-          Check suspects
-        </button>
-      </div>
+      {mode !== "review" && (
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button
+            type="button"
+            data-testid="eliminate-submit-btn"
+            className="comic-btn comic-btn--primary"
+            onClick={handleSubmit}
+          >
+            Check suspects
+          </button>
+        </div>
+      )}
     </div>
   );
 };

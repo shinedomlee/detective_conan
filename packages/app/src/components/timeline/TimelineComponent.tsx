@@ -73,7 +73,7 @@ export const TimelineComponent: React.FC<ComponentHostProps<CompiledTimelineConf
   const placeEventInSlot = (eventId: string, targetSlot: number) => {
     const evIdx = config.events.findIndex((e) => e.id === eventId);
     const ev = config.events[evIdx];
-    if (!ev || ev.locked || workedSet.has(evIdx)) return;
+    if (mode === "review" || !ev || ev.locked || workedSet.has(evIdx)) return;
 
     // Never overwrite a locked anchor occupying the target slot
     const occupantIdx = config.events.findIndex((e) => e.id !== eventId && placementsRef.current[e.id] === targetSlot);
@@ -102,7 +102,7 @@ export const TimelineComponent: React.FC<ComponentHostProps<CompiledTimelineConf
   const removeEvent = (eventId: string) => {
     const evIdx = config.events.findIndex((e) => e.id === eventId);
     const ev = config.events[evIdx];
-    if (!ev || ev.locked || workedSet.has(evIdx)) return;
+    if (mode === "review" || !ev || ev.locked || workedSet.has(evIdx)) return;
     const next = { ...placementsRef.current };
     delete next[eventId];
     placementsRef.current = next;
@@ -185,8 +185,13 @@ export const TimelineComponent: React.FC<ComponentHostProps<CompiledTimelineConf
     const ev = config.events[evIdx]!;
     const text = resolveText(ev.textKey);
     const isLocked = Boolean(ev.locked || workedSet.has(evIdx));
+    const isReadOnly = isLocked || mode === "review";
     const isWrong = wrongSet.has(evIdx);
     const isSelected = selectedId === ev.id;
+    const expectedSlotLabel = config.slotKeys?.[ev.position]
+      ? resolveText(config.slotKeys[ev.position]!)
+      : `Slot ${ev.position + 1}`;
+    const matchedReview = placements[ev.id] === ev.position;
 
     return (
       <div
@@ -197,18 +202,23 @@ export const TimelineComponent: React.FC<ComponentHostProps<CompiledTimelineConf
         <button
           type="button"
           className="draggable-card__handle"
-          disabled={isLocked}
+          disabled={isReadOnly}
           aria-pressed={isSelected}
-          aria-label={isLocked ? `${text} (locked timeline anchor)` : `${text}. Tap to select, or drag to a timeline slot.`}
-          onPointerDown={!isLocked ? (e) => startPointerDrag(ev.id, text, e) : undefined}
-          onClick={!isLocked ? () => handleItemClick(ev.id, text) : undefined}
+          aria-label={isReadOnly ? `${text} (read only)` : `${text}. Tap to select, or drag to a timeline slot.`}
+          onPointerDown={!isReadOnly ? (e) => startPointerDrag(ev.id, text, e) : undefined}
+          onClick={!isReadOnly ? () => handleItemClick(ev.id, text) : undefined}
         >
           <span>{text}</span>
           {isLocked && <span className="pill-badge pill-badge--amber">{ev.locked ? "Anchor" : "Worked hint"}</span>}
           {isWrong && <span className="pill-badge pill-badge--crimson">Wrong time order</span>}
+          {mode === "review" && (
+            <span className={`pill-badge ${matchedReview ? "pill-badge--emerald" : "pill-badge--crimson"}`}>
+              {matchedReview ? "Matched" : `Correct: ${expectedSlotLabel}`}
+            </span>
+          )}
         </button>
         <div style={{ display: "flex", gap: "0.3rem", flexShrink: 0 }}>
-          {inSlot && !isLocked && (
+          {inSlot && !isReadOnly && (
             <button type="button" className="control-btn" onClick={() => removeEvent(ev.id)}>
               Remove
             </button>
@@ -286,6 +296,7 @@ export const TimelineComponent: React.FC<ComponentHostProps<CompiledTimelineConf
               <button
                 type="button"
                 className="comic-btn"
+                disabled={mode === "review"}
                 style={{ width: "100%", justifyContent: "space-between", background: isOver ? "var(--comic-cobalt)" : "var(--comic-tint)", color: isOver ? "#FFFFFF" : "var(--comic-ink)", boxShadow: "none" }}
                 onClick={() => handleZoneClick(String(slotIdx))}
               >

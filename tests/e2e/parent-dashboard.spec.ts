@@ -78,6 +78,49 @@ test.describe("Multi-Profile Switcher, Parent PIN Gate & Parent Dashboard (EN-14
     await page.getByTestId("parent-tab-settings").click();
     await expect(page.getByTestId("reminder-select")).toHaveValue("0");
 
+    // Check Calibration & Check tab, Playtest Notes persistence, and Watson Co-Play toggle
+    await page.getByTestId("parent-tab-check").click();
+    await expect(page.getByTestId("calibration-panel")).toBeVisible();
+    await expect(page.getByTestId("before-after-panel")).toBeVisible();
+    await expect(page.getByTestId("export-csv-btn")).toBeVisible();
+    await expect(page.getByTestId("launch-check-pre-btn")).toBeVisible();
+    await expect(page.getByTestId("launch-check-post-btn")).toBeVisible();
+
+    await page.getByTestId("playtest-note-case").fill("CB2-01");
+    await page.getByTestId("playtest-note-input").fill("Explained counterexample clearly.");
+    await page.getByTestId("playtest-note-submit").click();
+    await expect(page.getByTestId("playtest-notes-section")).toContainText("CB2-01");
+    await expect(page.getByTestId("playtest-notes-section")).toContainText("Explained counterexample clearly.");
+
+    await page.getByTestId("parent-tab-settings").click();
+    await expect(page.getByTestId("watson-coplay-toggle")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("watson-coplay-toggle").click();
+    await expect(page.getByTestId("watson-coplay-toggle")).toHaveAttribute("aria-pressed", "false");
+    await page.getByTestId("parent-close-btn").click();
+
+    await page.reload();
+    await page.getByTestId("open-parent-btn").click();
+    await page.getByTestId("parent-pin-input").fill("2468");
+    await page.getByTestId("pin-submit-btn").click();
+    await page.getByTestId("parent-tab-check").click();
+    await expect(page.getByTestId("playtest-notes-section")).toContainText("Explained counterexample clearly.");
+    await page.getByTestId("parent-tab-settings").click();
+    await expect(page.getByTestId("watson-coplay-toggle")).toHaveAttribute("aria-pressed", "false");
+
+    await page.getByTestId("parent-tab-check").click();
+    const [csvDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("export-csv-btn").click(),
+    ]);
+    const csvPath = await csvDownload.path();
+    expect(csvPath).toBeTruthy();
+
+    // Launch CHECK-R1-PRE directly from Parent Dashboard and confirm zero hint button + Before Check renders
+    await page.getByTestId("launch-check-pre-btn").click();
+    await expect(page.getByRole("heading", { name: "Baseline Check (Form A)" })).toBeVisible();
+    await expect(page.getByTestId("place-bin-saw")).toBeVisible();
+    await expect(page.getByTestId("hint-btn")).toHaveCount(0);
+
     expect(errors).toEqual([]);
   });
 });

@@ -1,0 +1,27 @@
+schemaVersion: 1
+id: CB3
+title: Casebook 3 — Home Kitchen
+description: "Rank 1 · Critical Thinking & Grand Tasting mysteries in the Kitchen"
+rank: R1
+setting: kitchen
+cases:
+  - id: CB3-01
+    order: 1
+    file: cb3-01-salty-pancake-batch.case.md
+    summary: "Run one-change tasting trials and match every kitchen claim to verified facts."
+  - id: CB3-02
+    order: 2
+    file: cb3-02-mystery-cookie-jar.case.md
+    summary: "Separate strong crumb evidence from bandwagon tricks and match certainty to remaining doubts."
+  - id: CB3-03
+    order: 3
+    file: cb3-03-shiny-ad-juice-box.case.md
+    summary: "Spot flashy advertising bias and check independent nutrition clues before picking a winner."
+  - id: CB3-04
+    order: 4
+    file: cb3-04-burnt-pie-timer.case.md
+    summary: "Reconstruct kitchen timestamps and match claims to real dial changes."
+  - id: CB3-05
+    order: 5
+    file: cb3-05-grand-tasting-finale.case.md
+    summary: "Grand Tasting Finale: update your causal map, calibrate your certainty, and solve the dish puzzle."

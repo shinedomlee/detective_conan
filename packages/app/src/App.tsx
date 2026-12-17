@@ -1,5 +1,6 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { getTeachingPolicy, type Beat } from "@dc/core";
+import { buildReasoningAutopsy } from "@dc/engine";
 import { ComponentSandbox } from "./components/sandbox/ComponentSandbox.js";
 import { DebugOverlay } from "./debug/DebugOverlay.js";
 import { ComponentHost } from "./host/ComponentHost.js";
@@ -8,6 +9,7 @@ import { ErrorBoundary } from "./shell/ErrorBoundary.js";
 import { IpadInstallBanner } from "./shell/IpadInstallBanner.js";
 import { ToolsDock } from "./shell/ToolsDock.js";
 import { TopBar } from "./shell/TopBar.js";
+import { WatsonCoPlayCard } from "./shell/WatsonCoPlayCard.js";
 import { useCaseSession } from "./shell/useCaseSession.js";
 import { CaseWrapUp } from "./stage/CaseWrapUp.js";
 import { DialogueBubble } from "./stage/DialogueBubble.js";
@@ -39,6 +41,8 @@ const CasePlayerApp: React.FC = () => {
     allEvents,
     carryItems,
     parentPinRecord,
+    playtestNotes,
+    catalogPacks,
     sessionReminderDue,
     dismissSessionReminder,
     setSessionReminderMinutes,
@@ -58,11 +62,15 @@ const CasePlayerApp: React.FC = () => {
     speakManual,
     dispatchAction,
     toggleReadAloud,
+    toggleWatsonCoPlay,
     setTextSize,
+    selectPack,
     openCase,
     returnToWelcome,
     restartCase,
+    addPlaytestNote,
     exportBackup,
+    exportCsv,
     importBackup,
   } = useCaseSession();
 
@@ -70,6 +78,17 @@ const CasePlayerApp: React.FC = () => {
   const [debugOpen, setDebugOpen] = useState<boolean>(() => readQueryParam("debug") === "1");
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [parentDashboardOpen, setParentDashboardOpen] = useState(false);
+  const [watsonRatingsByStep, setWatsonRatingsByStep] = useState<Record<string, "clear" | "needs_work">>({});
+
+  const checkCases = useMemo(() => {
+    const hasCheck = catalogPacks.some((p) => p.kind === "check");
+    return hasCheck
+      ? [
+          { id: "CHECK-R1-PRE", title: "Before Check" },
+          { id: "CHECK-R1-POST", title: "After Check" },
+        ]
+      : [];
+  }, [catalogPacks]);
 
   useEffect(() => {
     if (session.status === "ready") {
@@ -129,12 +148,18 @@ const CasePlayerApp: React.FC = () => {
           registries={session.registries}
           events={allEvents}
           carryItems={carryItems}
+          playtestNotes={playtestNotes}
+          checkCases={checkCases}
           onClose={() => setParentDashboardOpen(false)}
           onSwitchProfile={async (pid) => {
             await switchProfile(pid);
           }}
           onCreateProfile={createProfile}
           onSetReminderMinutes={setSessionReminderMinutes}
+          onToggleWatsonCoPlay={toggleWatsonCoPlay}
+          onAddPlaytestNote={addPlaytestNote}
+          onExportCsv={exportCsv}
+          onLaunchCase={(caseId) => void openCase(caseId)}
           onChangePin={setParentPin}
           onExportBackup={() => void exportBackup()}
           onImportBackup={importBackup}
@@ -150,6 +175,7 @@ const CasePlayerApp: React.FC = () => {
           profile={session.profile}
           profiles={profiles}
           manifest={session.manifest}
+          catalogPacks={catalogPacks}
           registries={session.registries}
           snapshotsByCaseId={session.snapshotsByCaseId}
           earnedCards={session.earnedCards}
@@ -162,6 +188,7 @@ const CasePlayerApp: React.FC = () => {
           onToggleReadAloud={toggleReadAloud}
           onChangeTextSize={setTextSize}
           onSwitchProfile={(pid) => void switchProfile(pid)}
+          onSelectPack={(packId) => void selectPack(packId)}
           onOpenParentDashboard={() => setPinDialogOpen(true)}
           onOpenCase={(caseId) => void openCase(caseId)}
           onExportBackup={() => void exportBackup()}
@@ -355,6 +382,29 @@ const CasePlayerApp: React.FC = () => {
           )}
 
           {/* Interaction & Accusation Host */}
+          {curInstr && curInstr.op === "accuse" && (() => {
+            const ratingKey = `${profile.id}::${program.header.id}::${resetNonce}::${curInstr.id}`;
+            const latestEventRating = buildReasoningAutopsy(program, events, { profileId: profile.id })
+              .watsonRatings.find((w) => w.stepId === curInstr.id)?.rating;
+            const currentRating = watsonRatingsByStep[ratingKey] ?? latestEventRating;
+            return (
+              <WatsonCoPlayCard
+                watsonCoPlay={profile.settings.watsonCoPlay !== false}
+                stepId={curInstr.id}
+                {...(currentRating ? { currentRating } : {})}
+                onRate={(rating) => {
+                  setWatsonRatingsByStep((prev) => ({ ...prev, [ratingKey]: rating }));
+                  dispatchAction({
+                    type: "LOG_WATSON_RATING",
+                    stepId: curInstr.id,
+                    rating,
+                    assesses: program.header.assesses,
+                  });
+                }}
+              />
+            );
+          })()}
+
           {curInstr && (curInstr.op === "interact" || curInstr.op === "accuse") && (
             <ComponentHost
               program={program}
@@ -372,15 +422,18 @@ const CasePlayerApp: React.FC = () => {
               onSubmitInteraction={(result) =>
                 dispatchAction({ type: "SUBMIT_INTERACTION", result })
               }
-              onSubmitAccuse={(result) =>
+              onSubmitAccuse={(result) => {
+                const ratingKey = `${profile.id}::${program.header.id}::${resetNonce}::${curInstr.id}`;
+                const chosenRating = watsonRatingsByStep[ratingKey];
                 dispatchAction({
                   type: "SUBMIT_ACCUSE",
                   answer: String(result.answer ?? ""),
                   attachedClues: result.attachedClues ?? [],
                   ...(result.confidence ? { confidence: result.confidence } : {}),
+                  ...(chosenRating ? { watsonRating: chosenRating } : {}),
                   durationMs: result.durationMs,
-                })
-              }
+                });
+              }}
             />
           )}
 
@@ -395,6 +448,8 @@ const CasePlayerApp: React.FC = () => {
                   ? { carryText: resolveText(lastCarryKey) }
                   : {})}
               snapshot={snapshot}
+              program={program}
+              profileId={profile.id}
               registries={registries}
               events={events}
               onContinue={() => dispatchAction({ type: "ADVANCE" })}

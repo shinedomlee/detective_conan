@@ -36,6 +36,33 @@ const SAMPLE_STRINGS: Record<string, string> = {
   "s.sup.prompt": "Test each witness story — which avoids a clash?",
   "s.sup.1": "Only Ali opened the locker.",
   "s.sup.2": "The locker key stayed with Mei.",
+  "s.ch.prompt": "Pick the rule that fits every boarding gate test.",
+  "s.ch.o1": "Only Tokyo flight passes unlock Gate 7.",
+  "s.ch.o2": "Red hats unlock Gate 7.",
+  "s.ch.e1": "Tokyo pass opened Gate 7.",
+  "s.ch.e2": "Red hat passenger stayed locked out.",
+  "s.lk.prompt": "Connect each physical cause to what actually happened.",
+  "s.lk.c1": "Open window breeze",
+  "s.lk.e1": "First domino fell",
+  "s.lk.decoy": "Lucky green pencil",
+  "s.pr.prompt": "Test one wing setting at a time against the baseline.",
+  "s.pr.fw": "Wing Fold",
+  "s.pr.fp": "Paper Weight",
+  "s.pr.o1": "Wide",
+  "s.pr.o2": "Narrow",
+  "s.pr.p1": "Light",
+  "s.pr.p2": "Heavy",
+  "s.pr.r0": "Flew 4m",
+  "s.pr.r1": "Flew 7m",
+  "s.pr.r2": "Flew 5m",
+  "s.pr.c1": "Narrow wing flies farther.",
+  "s.pr.c2": "Heavy paper won by luck.",
+  "s.mt.prompt": "Rate how likely each draw is from 0% to 100%.",
+  "s.mt.s0": "Impossible",
+  "s.mt.s1": "Possible",
+  "s.mt.s2": "Likely",
+  "s.mt.s3": "Certain",
+  "s.mt.i1": "Drawing a red token from 9 red and 1 blue.",
 };
 
 const SAMPLE_WORLD: CompiledWorld = {
@@ -62,7 +89,16 @@ const SAMPLE_WORLD: CompiledWorld = {
 };
 
 export const ComponentSandbox: React.FC<{ componentKind: string }> = ({ componentKind }) => {
-  const [draft, setDraft] = useState<unknown>(undefined);
+  const requestedMode =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("mode") === "review"
+      ? "review"
+      : "play";
+  const defaultDraft =
+    requestedMode === "review" && componentKind === "choose"
+      ? { selectedOptionId: "o2", supportClueId: "e2" }
+      : undefined;
+  const [draft, setDraft] = useState<unknown>(defaultDraft);
   const [lastResult, setLastResult] = useState<InteractionResult | null>(null);
   const key = `${componentKind}@1`;
   const Loaded = COMPONENT_LOADERS[key];
@@ -148,18 +184,98 @@ export const ComponentSandbox: React.FC<{ componentKind: string }> = ({ componen
                       answer: "st2",
                       traps: { st1: "D5-T1" },
                     }
-                  : {
-                      unknown: "owner",
-                      questionKey: "s.accuse.q",
-                      confidence: true,
-                      allowCantTell: false,
-                    };
+                  : componentKind === "choose"
+                    ? {
+                        promptKey: "s.ch.prompt",
+                        options: [
+                          { id: "o1", textKey: "s.ch.o1" },
+                          { id: "o2", textKey: "s.ch.o2" },
+                        ],
+                        answer: "o1",
+                        evidence: [
+                          { id: "e1", textKey: "s.ch.e1" },
+                          { id: "e2", textKey: "s.ch.e2" },
+                        ],
+                        validSupportClues: ["e1"],
+                        traps: { o2: "E1-T1" },
+                        wrongClueTrap: "E1-T2",
+                      }
+                    : componentKind === "link"
+                      ? {
+                          promptKey: "s.lk.prompt",
+                          nodes: [
+                            { id: "c1", labelKey: "s.lk.c1", group: "left" },
+                            { id: "decoy", labelKey: "s.lk.decoy", group: "left" },
+                            { id: "e1", labelKey: "s.lk.e1", group: "right" },
+                          ],
+                          solution: [{ from: "c1", to: "e1" }],
+                          traps: { "decoy->e1": "I5-T1" },
+                        }
+                      : componentKind === "probe"
+                        ? {
+                            promptKey: "s.pr.prompt",
+                            targetFactor: "wing",
+                            factors: [
+                              {
+                                id: "wing",
+                                labelKey: "s.pr.fw",
+                                options: [
+                                  { id: "wide", labelKey: "s.pr.o1" },
+                                  { id: "narrow", labelKey: "s.pr.o2" },
+                                ],
+                              },
+                              {
+                                id: "paper",
+                                labelKey: "s.pr.fp",
+                                options: [
+                                  { id: "light", labelKey: "s.pr.p1" },
+                                  { id: "heavy", labelKey: "s.pr.p2" },
+                                ],
+                              },
+                            ],
+                            baseline: { wing: "wide", paper: "light" },
+                            baselineResultKey: "s.pr.r0",
+                            outcomes: [{ when: { wing: "narrow", paper: "light" }, resultKey: "s.pr.r1" }],
+                            defaultResultKey: "s.pr.r2",
+                            conclusions: [
+                              { id: "c1", textKey: "s.pr.c1" },
+                              { id: "c2", textKey: "s.pr.c2" },
+                            ],
+                            answer: "c1",
+                            requireFairTest: true,
+                            unfairTestTrap: "I1-T1",
+                            traps: { c2: "I1-T2" },
+                          }
+                        : componentKind === "meter"
+                          ? {
+                              promptKey: "s.mt.prompt",
+                              stops: [
+                                { id: "impossible", labelKey: "s.mt.s0", value: 0 },
+                                { id: "possible", labelKey: "s.mt.s1", value: 40 },
+                                { id: "likely", labelKey: "s.mt.s2", value: 75 },
+                                { id: "certain", labelKey: "s.mt.s3", value: 100 },
+                              ],
+                              items: [
+                                {
+                                  textKey: "s.mt.i1",
+                                  answer: "likely",
+                                  acceptedStops: ["possible"],
+                                  traps: { certain: "I3-T1" },
+                                },
+                              ],
+                            }
+                          : {
+                              unknown: "owner",
+                              questionKey: "s.accuse.q",
+                              confidence: true,
+                              allowCantTell: false,
+                            };
 
   return (
     <div className="app-shell">
       <header className="top-bar">
         <div className="brand-group">
-          <div className="case-kicker">Component Sandbox (PC-08)</div>
+          <div className="case-kicker">Component Sandbox (PC-08) · mode={requestedMode}</div>
           <h1 className="case-title">{key}</h1>
         </div>
         <a href="/" className="control-btn" style={{ textDecoration: "none" }}>
@@ -176,11 +292,12 @@ export const ComponentSandbox: React.FC<{ componentKind: string }> = ({ componen
             <Suspense fallback={<p>Loading component...</p>}>
               <Loaded
                 config={config as never}
-                mode="play"
+                mode={requestedMode}
                 initialDraft={draft}
                 hintLevel={0}
                 context={{
                   world: SAMPLE_WORLD,
+                  proofs: { owner: { answer: "mei", sets: [["K1", "K2"]] } },
                   revealedClues: ["K1", "K2"],
                   wrongIndices: [],
                   workedIndices: [],

@@ -523,6 +523,8 @@ answer: a
     expect(r1.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(r1.ok).toBe(true);
     expect(r1.program?.header.kind).toBe("check");
+    const checkInteract = r1.program?.program.find((i) => i.op === "interact");
+    expect(checkInteract?.op === "interact" ? checkInteract.hints : null).toEqual([]);
     expect(r1.json).toBe(r2.json);
   });
 });

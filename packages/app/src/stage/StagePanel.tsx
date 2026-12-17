@@ -167,9 +167,58 @@ function ActorSvgBust({ actor, isActive }: { actor: PositionedActor; isActive: b
     );
   }
 
+  if (actor.id === "prof_lim") {
+    return (
+      <g transform={`translate(${x - 58}, 92)`}>
+        <path d="M 18 178 C 18 128 98 128 98 178 Z" fill="#0F766E" stroke="#0F172A" strokeWidth="2.5" />
+        <path d="M 46 134 L 58 170 L 70 134 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+        <circle cx="58" cy="86" r="30" fill="#FDE68A" stroke="#0F172A" strokeWidth="2.5" />
+        <path d="M 28 80 C 30 48 86 48 88 80 Q 58 64 28 80 Z" fill="#94A3B8" stroke="#0F172A" strokeWidth="2.2" />
+        <rect x="36" y="79" width="18" height="12" rx="3" fill="#FFFFFF" fillOpacity="0.6" stroke="#0F172A" strokeWidth="2" />
+        <rect x="62" y="79" width="18" height="12" rx="3" fill="#FFFFFF" fillOpacity="0.6" stroke="#0F172A" strokeWidth="2" />
+        <line x1="54" y1="85" x2="62" y2="85" stroke="#0F172A" strokeWidth="2" />
+        <circle cx="45" cy="85" r="2.6" fill="#0F172A" />
+        <circle cx="71" cy="85" r="2.6" fill="#0F172A" />
+        <path d="M 49 100 Q 58 106 67 100" fill="none" stroke="#0F172A" strokeWidth="2.2" strokeLinecap="round" />
+        <rect x="4" y="150" width="108" height="24" rx="6" fill="#FFFFFF" stroke={plateStroke} strokeWidth={plateWidth} />
+        <text x="58" y="166" textAnchor="middle" fill="#0F172A" fontSize="12" fontWeight="800">
+          {label}
+        </text>
+      </g>
+    );
+  }
+
+  if (actor.id === "chef_hana") {
+    return (
+      <g transform={`translate(${x - 58}, 86)`}>
+        <path d="M 18 184 C 18 134 98 134 98 184 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
+        <path d="M 42 138 L 74 138 L 70 184 L 46 184 Z" fill="#FB923C" stroke="#0F172A" strokeWidth="2" />
+        <path d="M 28 70 C 20 42 96 42 88 70 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
+        <rect x="30" y="68" width="56" height="14" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
+        <circle cx="58" cy="96" r="29" fill="#FED7AA" stroke="#0F172A" strokeWidth="2.5" />
+        <circle cx="48" cy="95" r="2.8" fill="#0F172A" />
+        <circle cx="68" cy="95" r="2.8" fill="#0F172A" />
+        <path d="M 48 107 Q 58 114 68 107" fill="none" stroke="#0F172A" strokeWidth="2.2" strokeLinecap="round" />
+        <rect x="4" y="156" width="108" height="24" rx="6" fill="#FFFFFF" stroke={plateStroke} strokeWidth={plateWidth} />
+        <text x="58" y="172" textAnchor="middle" fill="#0F172A" fontSize="12" fontWeight="800">
+          {label}
+        </text>
+      </g>
+    );
+  }
+
   const coatColor =
-    actor.id === "ali" ? "#059669" : actor.id === "mei" ? "#1D4ED8" : actor.id === "raj" ? "#0284C7" : "#475569";
-  const capColor = actor.id === "ali" ? "#BE123C" : actor.id === "raj" ? "#1E40AF" : null;
+    actor.id === "ali"
+      ? "#059669"
+      : actor.id === "mei"
+        ? "#1D4ED8"
+        : actor.id === "raj"
+          ? "#0284C7"
+          : actor.id === "sam"
+            ? "#CA8A04"
+            : "#475569";
+  const capColor =
+    actor.id === "ali" ? "#BE123C" : actor.id === "raj" ? "#1E40AF" : actor.id === "sam" ? "#1D4ED8" : null;
 
   return (
     <g transform={`translate(${x - 58}, 98)`}>
@@ -212,6 +261,11 @@ export const StagePanel: React.FC<StagePanelProps> = ({ sceneId, actors, activeS
   const isBaggage = sceneId === "baggage-claim";
   const isLounge = sceneId === "crew-lounge";
   const isCockpit = sceneId === "cockpit";
+  const isClassroom = sceneId === "classroom";
+  const isScienceFair = sceneId === "science-fair";
+  const isCanteen = sceneId === "canteen";
+  const isHomeKitchen = sceneId === "home-kitchen";
+  const isDiningTable = sceneId === "dining-table";
   const skyBg = isGate7
     ? "#DBEAFE"
     : isBaggage
@@ -220,7 +274,17 @@ export const StagePanel: React.FC<StagePanelProps> = ({ sceneId, actors, activeS
         ? "#ECFDF5"
         : isCockpit
           ? "#E0E7FF"
-          : "#E2E8F0";
+          : isClassroom
+            ? "#FEF9C3"
+            : isScienceFair
+              ? "#E0F2FE"
+              : isCanteen
+                ? "#FFEDD5"
+                : isHomeKitchen
+                  ? "#ECFDF5"
+                  : isDiningTable
+                    ? "#FCE7F3"
+                    : "#E2E8F0";
 
   return (
     <div className="comic-panel" style={{ overflow: "hidden", background: skyBg }} data-testid="stage-panel">
@@ -331,6 +395,57 @@ export const StagePanel: React.FC<StagePanelProps> = ({ sceneId, actors, activeS
               <rect x="420" y="150" width="120" height="24" rx="4" fill="#38BDF8" />
             </g>
           </>
+        ) : isClassroom ? (
+          <g stroke="#0F172A" strokeWidth="2.5">
+            <rect x="210" y="22" width="540" height="122" rx="8" fill="#14532D" />
+            <rect x="224" y="34" width="512" height="98" rx="4" fill="#166534" stroke="#A7F3D0" strokeWidth="2" />
+            <text x="480" y="76" textAnchor="middle" fill="#ECFDF5" fontSize="18" fontWeight="800">
+              ROOM 3B · MORNING LOG
+            </text>
+            <rect x="120" y="148" width="160" height="36" rx="6" fill="#D97706" />
+            <rect x="680" y="148" width="160" height="36" rx="6" fill="#D97706" />
+          </g>
+        ) : isScienceFair ? (
+          <g stroke="#0F172A" strokeWidth="2.5">
+            <rect x="280" y="18" width="400" height="44" rx="6" fill="#1D4ED8" />
+            <text x="480" y="46" textAnchor="middle" fill="#FFFFFF" fontSize="16" fontWeight="800">
+              SCHOOL SCIENCE FAIR
+            </text>
+            <rect x="110" y="110" width="210" height="75" rx="6" fill="#FFFFFF" />
+            <rect x="640" y="110" width="210" height="75" rx="6" fill="#FFFFFF" />
+            <polygon points="215,62 185,110 245,110" fill="#F97316" />
+            <circle cx="745" cy="90" r="22" fill="#22C55E" />
+          </g>
+        ) : isCanteen ? (
+          <g stroke="#0F172A" strokeWidth="2.5">
+            <rect x="310" y="18" width="340" height="42" rx="6" fill="#9A3412" />
+            <text x="480" y="45" textAnchor="middle" fill="#FEF3C7" fontSize="16" fontWeight="800">
+              SCHOOL CANTEEN
+            </text>
+            <rect x="90" y="128" width="780" height="56" rx="8" fill="#FDBA74" />
+            <rect x="180" y="106" width="84" height="22" rx="4" fill="#E2E8F0" />
+            <rect x="690" y="106" width="84" height="22" rx="4" fill="#E2E8F0" />
+          </g>
+        ) : isHomeKitchen ? (
+          <g stroke="#0F172A" strokeWidth="2.5">
+            <rect x="70" y="24" width="230" height="92" rx="6" fill="#D1FAE5" />
+            <rect x="660" y="24" width="230" height="92" rx="6" fill="#D1FAE5" />
+            <rect x="330" y="20" width="300" height="42" rx="6" fill="#065F46" />
+            <text x="480" y="47" textAnchor="middle" fill="#FFFFFF" fontSize="15" fontWeight="800">
+              HOME TEST KITCHEN
+            </text>
+            <rect x="80" y="130" width="800" height="55" rx="6" fill="#FDE68A" />
+          </g>
+        ) : isDiningTable ? (
+          <g stroke="#0F172A" strokeWidth="2.5">
+            <rect x="310" y="18" width="340" height="42" rx="6" fill="#831843" />
+            <text x="480" y="45" textAnchor="middle" fill="#FDF2F8" fontSize="15" fontWeight="800">
+              DINING &amp; TASTING TABLE
+            </text>
+            <rect x="130" y="136" width="700" height="48" rx="12" fill="#B45309" />
+            <ellipse cx="290" cy="134" rx="44" ry="12" fill="#FFFFFF" />
+            <ellipse cx="670" cy="134" rx="44" ry="12" fill="#FFFFFF" />
+          </g>
         ) : (
           /* Labelled vector placeholder for scenes without bespoke art yet (EN-12) */
           <g transform="translate(310, 28)">

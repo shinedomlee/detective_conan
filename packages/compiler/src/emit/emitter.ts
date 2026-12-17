@@ -351,10 +351,13 @@ export function emitCaseProgram(
         labels[retryLabel] = program.length;
 
         const clonedConfig = extractConfigStrings(linkedInt.component, linkedInt.config, beat, addString);
-        const hintKeys = [
-          ...linkedInt.hints.slice(0, 2).map((h) => addString(beat, h)),
-          "@worked-item",
-        ];
+        const hintKeys =
+          fm.kind === "check"
+            ? []
+            : [
+                ...linkedInt.hints.slice(0, 2).map((h) => addString(beat, h)),
+                "@worked-item",
+              ];
 
         const fallbackTraps = new Map<string, string>();
         collectFallbackTraps(linkedInt.component, linkedInt.config, registries, fallbackTraps);

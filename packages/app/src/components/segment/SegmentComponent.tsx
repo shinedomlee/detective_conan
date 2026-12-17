@@ -58,7 +58,7 @@ export const SegmentComponent: React.FC<ComponentHostProps<CompiledSegmentConfig
 
   const chooseSplit = (itemIdx: number, boundaryIdx: number) => {
     const item = config.items[itemIdx];
-    if (!item || item.locked || workedSet.has(itemIdx)) return;
+    if (mode === "review" || !item || item.locked || workedSet.has(itemIdx)) return;
     setValidationMsg(null);
     const next = { ...splitsRef.current, [itemIdx]: boundaryIdx };
     splitsRef.current = next;
@@ -168,7 +168,7 @@ export const SegmentComponent: React.FC<ComponentHostProps<CompiledSegmentConfig
                     {tokIdx < tokens.length - 1 && (
                       <button
                         type="button"
-                        disabled={isLocked}
+                        disabled={isLocked || mode === "review"}
                         aria-pressed={chosenSplit === tokIdx}
                         data-testid={`segment-split-${itemIdx}-${tokIdx}`}
                         aria-label={`Split sentence ${itemIdx + 1} after "${tok}"`}
@@ -192,6 +192,13 @@ export const SegmentComponent: React.FC<ComponentHostProps<CompiledSegmentConfig
               )}
               {isLocked && <span className="pill-badge pill-badge--amber">{item.locked ? "Demo locked" : "Worked hint"}</span>}
               {isWrong && <span className="pill-badge pill-badge--crimson">Try another split</span>}
+              {mode === "review" && (
+                <span className={`pill-badge ${chosenSplit === item.splitAfter ? "pill-badge--emerald" : "pill-badge--crimson"}`}>
+                  {chosenSplit === item.splitAfter
+                    ? "Matched"
+                    : `Correct split: ${tokens.slice(0, item.splitAfter + 1).join(" ")} | ${tokens.slice(item.splitAfter + 1).join(" ")}`}
+                </span>
+              )}
             </div>
           </div>
         );

@@ -305,14 +305,14 @@ export function buildReasoningAutopsy(
   const { profileId, latestRunEvents } = sliceLatestRunEvents(program, events, options.profileId);
   const steps = replayPlaythrough(program, latestRunEvents, { profileId });
 
-  const watsonRatings: WatsonRatingEntry[] = [];
+  const watsonRatingByStep = new Map<string, WatsonRatingEntry>();
   let watsonInterceptCount = 0;
   let wrongAccuseCount = 0;
   let totalDurationMs = 0;
 
   for (const ev of latestRunEvents) {
     if (ev.eventKind === "watson_coplay" && ev.watsonRating) {
-      watsonRatings.push({
+      watsonRatingByStep.set(ev.stepId, {
         stepId: ev.stepId,
         rating: ev.watsonRating,
         timestamp: ev.timestamp,
@@ -323,13 +323,14 @@ export function buildReasoningAutopsy(
     if (ev.proofStatus === "right_unproved") watsonInterceptCount += 1;
     if (ev.proofStatus === "wrong" && ev.status === "wrong") wrongAccuseCount += 1;
     if (ev.watsonRating && ev.eventKind !== "watson_coplay") {
-      watsonRatings.push({
+      watsonRatingByStep.set(ev.stepId, {
         stepId: ev.stepId,
         rating: ev.watsonRating,
         timestamp: ev.timestamp,
       });
     }
   }
+  const watsonRatings = [...watsonRatingByStep.values()];
 
   const clueAttachmentCounts = new Map<string, number>();
   const accuseSteps = steps.filter((s) => s.op === "accuse");

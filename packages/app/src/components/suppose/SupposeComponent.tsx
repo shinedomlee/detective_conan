@@ -128,9 +128,15 @@ export const SupposeComponent: React.FC<ComponentHostProps<CompiledSupposeConfig
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
                 <div>
                   <div style={{ fontSize: "0.78rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
-                    {speakerName}
+                    <span style={{ fontWeight: 800 }}>{speakerName}</span>
                     {isClashing && <span className="pill-badge pill-badge--crimson" style={{ marginLeft: "0.5rem" }}>CLASH!</span>}
                     {isTesting && <span className="pill-badge pill-badge--amber" style={{ marginLeft: "0.5rem" }}>Supposing true</span>}
+                    {mode === "review" && st.id === config.answer && (
+                      <span className="pill-badge pill-badge--emerald" style={{ marginLeft: "0.5rem" }}>Consistent (Correct)</span>
+                    )}
+                    {mode === "review" && isPicked && st.id !== config.answer && (
+                      <span className="pill-badge pill-badge--crimson" style={{ marginLeft: "0.5rem" }}>Your Pick</span>
+                    )}
                   </div>
                   <p style={{ margin: "0.25rem 0 0", fontWeight: 700 }}>&ldquo;{text}&rdquo;</p>
                 </div>

@@ -8,7 +8,7 @@ const REPO_ROOT = path.resolve(__dirname, "../../..");
 
 function assertPillarSync(
   guideFile: string,
-  unitPrefix: "F" | "D",
+  unitPrefix: "F" | "D" | "E" | "I" | "C",
   unitIds: string[],
   registry: ReturnType<typeof CurriculumRegistrySchema.parse>
 ): void {
@@ -52,7 +52,7 @@ function assertPillarSync(
 }
 
 describe("Pillar guides <-> curriculum.yaml ID sync", () => {
-  it("matches every F1-F4 and D1-D6 objective, trap, and pattern ID exactly", () => {
+  it("matches every F1-F4, D1-D6, E1-E5, I1-I5, and C1-C5 objective, trap, and pattern ID cleanly", () => {
     const registryRaw = parseYaml(
       fs.readFileSync(path.join(REPO_ROOT, "content/registries/curriculum.yaml"), "utf8")
     );
@@ -60,5 +60,8 @@ describe("Pillar guides <-> curriculum.yaml ID sync", () => {
 
     assertPillarSync("Pillar1_Foundation.md", "F", ["F1", "F2", "F3", "F4"], registry);
     assertPillarSync("Pillar2_Deduction.md", "D", ["D1", "D2", "D3", "D4", "D5", "D6"], registry);
+    assertPillarSync("Pillar3_Explanation.md", "E", ["E1", "E2", "E3", "E4", "E5"], registry);
+    assertPillarSync("Pillar4_Induction.md", "I", ["I1", "I2", "I3", "I4", "I5"], registry);
+    assertPillarSync("Pillar5_CriticalThinking.md", "C", ["C1", "C2", "C3", "C4", "C5"], registry);
   });
 });

@@ -111,5 +111,57 @@ test.describe("Standalone Component Sandboxes (PC-08)", () => {
     await page.getByTestId("suppose-submit").click();
     await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
   });
+
+  test("choose@1 selects best rule with backing clue and evaluates accurately", async ({ page }) => {
+    await page.goto("/?sandbox=choose");
+    await page.getByTestId("choose-option-o1").click();
+    await page.getByTestId("choose-clue-e1").click();
+    await page.getByTestId("choose-submit").click();
+    await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
+  });
+
+  test("choose@1 review mode renders read-only banner with locked controls", async ({ page }) => {
+    await page.goto("/?sandbox=choose&mode=review");
+    await expect(page.getByTestId("choose-review-banner")).toBeVisible();
+    await expect(page.getByTestId("choose-option-o1")).toBeDisabled();
+    await expect(page.getByTestId("choose-submit")).toHaveCount(0);
+  });
+
+  test("link@1 draws cause-to-effect arrow and evaluates accurately", async ({ page }) => {
+    await page.goto("/?sandbox=link");
+    await page.getByTestId("link-node-c1").click();
+    await page.getByTestId("link-node-e1").click();
+    await page.getByTestId("link-submit").click();
+    await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
+  });
+
+  test("probe@1 runs a fair single-variable trial and checks conclusion", async ({ page }) => {
+    await page.goto("/?sandbox=probe");
+    await page.getByTestId("probe-factor-wing-narrow").click();
+    await page.getByTestId("probe-run-btn").click();
+    await expect(page.getByTestId("probe-trial-log")).toContainText("Fair 1-factor test");
+    await page.getByTestId("probe-conclusion-c1").click();
+    await page.getByTestId("probe-submit").click();
+    await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
+  });
+
+  test("meter@1 places item on probability scale and evaluates accurately", async ({ page }) => {
+    await page.goto("/?sandbox=meter");
+    await page.getByTestId("meter-stop-0-likely").click();
+    await page.getByTestId("meter-submit").click();
+    await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
+  });
+
+  test("grid@1 and probe@1 honor read-only locks in mode=review", async ({ page }) => {
+    await page.goto("/?sandbox=grid&mode=review");
+    await expect(page.getByTestId("grid-review-banner")).toBeVisible();
+    await expect(page.getByTestId("grid-cell-ali-osaka")).toBeDisabled();
+    await expect(page.getByTestId("grid-submit")).toHaveCount(0);
+
+    await page.goto("/?sandbox=probe&mode=review");
+    await expect(page.getByTestId("probe-review-banner")).toBeVisible();
+    await expect(page.getByTestId("probe-conclusion-c1")).toBeDisabled();
+    await expect(page.getByTestId("probe-submit")).toHaveCount(0);
+  });
 });
 

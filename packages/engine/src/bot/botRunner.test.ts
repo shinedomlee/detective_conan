@@ -204,5 +204,63 @@ describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
     const hintsRun = runBotPlaythrough(m3Program, { type: "use_all_hints" });
     expect(hintsRun.finalState.completed).toBe(true);
   });
+
+  it("completes all CB2 (6 cases), CB3 (5 cases), and CHECK-R1 (2 check cases) deterministically with M3 traps", () => {
+    const verifyStoryPack = (dirName: string, prefix: string, expectedCount: number) => {
+      const packDir = path.resolve(__dirname, `../../../../dist/packs/${dirName}`);
+      const caseFiles = fs
+        .readdirSync(packDir)
+        .filter((f) => f.startsWith(prefix) && f.endsWith(".case.json"))
+        .sort();
+      expect(caseFiles).toHaveLength(expectedCount);
+
+      for (const file of caseFiles) {
+        const prog = CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(path.join(packDir, file), "utf8")));
+        const direct = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: false });
+        const rehydrated = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: true });
+
+        expect(direct.finalState.completed).toBe(true);
+        expect(direct.finalState.reputationStars).toBe(3);
+        expect(rehydrated.finalState).toEqual(direct.finalState);
+        expect(rehydrated.events).toEqual(direct.events);
+
+        const hinted = runBotPlaythrough(prog, { type: "use_all_hints" });
+        expect(hinted.finalState.completed).toBe(true);
+        const wrongRecover = runBotPlaythrough(prog, { type: "wrong_accuse_then_prove" });
+        expect(wrongRecover.finalState.completed).toBe(true);
+        expect(wrongRecover.finalState.reputationStars).toBe(2);
+      }
+      return packDir;
+    };
+
+    const cb2Dir = verifyStoryPack("cb2-school", "cb2-", 6);
+    const cb3Dir = verifyStoryPack("cb3-kitchen", "cb3-", 5);
+
+    const loadPackFile = (dir: string, file: string) =>
+      CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")));
+
+    expect(runBotPlaythrough(loadPackFile(cb2Dir, "cb2-01-science-fair-volcano.case.json"), { type: "trigger_trap", trapId: "E1-T2" }).events.some((e) => e.traps.includes("E1-T2"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb2Dir, "cb2-01-science-fair-volcano.case.json"), { type: "trigger_trap", trapId: "E2-T1" }).events.some((e) => e.traps.includes("E2-T1"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb2Dir, "cb2-02-wilted-bean-plant.case.json"), { type: "trigger_trap", trapId: "I1-T1" }).events.some((e) => e.traps.includes("I1-T1"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb2Dir, "cb2-05-lucky-quiz-pencil.case.json"), { type: "trigger_trap", trapId: "I3-T1" }).events.some((e) => e.traps.includes("I3-T1"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb3Dir, "cb3-02-mystery-cookie-jar.case.json"), { type: "trigger_trap", trapId: "C3-T1" }).events.some((e) => e.traps.includes("C3-T1"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb3Dir, "cb3-03-shiny-ad-juice-box.case.json"), { type: "trigger_trap", trapId: "C4-T1" }).events.some((e) => e.traps.includes("C4-T1"))).toBe(true);
+
+    const checkDir = path.resolve(__dirname, "../../../../dist/packs/check-r1");
+    const checkFiles = fs
+      .readdirSync(checkDir)
+      .filter((f) => f.startsWith("check-r1-") && f.endsWith(".case.json"))
+      .sort();
+    expect(checkFiles).toHaveLength(2);
+    for (const file of checkFiles) {
+      const prog = CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(path.join(checkDir, file), "utf8")));
+      const direct = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: false });
+      const rehydrated = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: true });
+      expect(direct.finalState.completed).toBe(true);
+      expect(rehydrated.finalState).toEqual(direct.finalState);
+      expect(direct.events.length).toBeGreaterThanOrEqual(5);
+      expect(direct.events.every((e) => e.isCheckPack === true)).toBe(true);
+    }
+  });
 });
 

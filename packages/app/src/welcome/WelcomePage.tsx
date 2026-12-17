@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from "react";
-import type { EarnedCardRecord, PackManifest, PillarId, Profile, RuntimeRegistries, VMSnapshot } from "@dc/core";
+import type {
+  EarnedCardRecord,
+  PackCatalogEntry,
+  PackManifest,
+  PillarId,
+  Profile,
+  RuntimeRegistries,
+  VMSnapshot,
+} from "@dc/core";
 import { BackupControls } from "../shell/BackupControls.js";
 import { IpadInstallBanner } from "../shell/IpadInstallBanner.js";
 import { TopBar } from "../shell/TopBar.js";
@@ -9,6 +17,7 @@ export interface WelcomePageProps {
   profile: Profile;
   profiles: readonly Profile[];
   manifest: PackManifest;
+  catalogPacks?: readonly PackCatalogEntry[];
   registries: RuntimeRegistries;
   snapshotsByCaseId: Record<string, VMSnapshot>;
   earnedCards: readonly EarnedCardRecord[];
@@ -21,6 +30,7 @@ export interface WelcomePageProps {
   onToggleReadAloud: () => void;
   onChangeTextSize: (size: "s" | "m" | "l") => void;
   onSwitchProfile: (profileId: string) => void;
+  onSelectPack?: (packId: string) => void;
   onOpenParentDashboard: () => void;
   onOpenCase: (caseId: string) => void;
   onExportBackup: () => void;
@@ -64,6 +74,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
   profile,
   profiles,
   manifest,
+  catalogPacks,
   registries,
   snapshotsByCaseId,
   earnedCards,
@@ -76,6 +87,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
   onToggleReadAloud,
   onChangeTextSize,
   onSwitchProfile,
+  onSelectPack,
   onOpenParentDashboard,
   onOpenCase,
   onExportBackup,
@@ -163,6 +175,25 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
 
         <section className="comic-panel welcome-hero" data-testid="welcome-hero">
           <div className="welcome-hero__copy">
+            {catalogPacks && catalogPacks.length > 1 && (
+              <div className="pack-switcher" data-testid="pack-switcher" role="group" aria-label="Casebooks">
+                {catalogPacks.map((pack) => (
+                  <button
+                    key={pack.packId}
+                    type="button"
+                    data-testid={`pack-tab-${pack.packId}`}
+                    aria-pressed={pack.packId === manifest.packId}
+                    className="control-btn"
+                    onClick={() => {
+                      setPillarFilter("all");
+                      onSelectPack?.(pack.packId);
+                    }}
+                  >
+                    {pack.packId} · {pack.title}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="welcome-hero__eyebrow">
               Welcome, Detective {profile.name} · {catalog.packId}
             </div>
@@ -356,7 +387,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                       <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
                       <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                     </svg>
-                    <span>Coming Soon in Casebook 1 (M2)</span>
+                    <span>Coming Soon in {catalog.packId}</span>
                   </div>
                 )}
               </footer>

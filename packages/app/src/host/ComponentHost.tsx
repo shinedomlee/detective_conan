@@ -27,67 +27,6 @@ export interface ComponentHostWrapperProps {
   onSubmitAccuse: (result: InteractionResult) => void;
 }
 
-export const ComponentHost: React.FC<ComponentHostWrapperProps> = ({
-  program,
-  instruction,
-  snapshot,
-  policy,
-  registries,
-  resetNonce = 0,
-  resolveText,
-  speak,
-  announce,
-  onDraftChange,
-  onRequestHint,
-  onCompleteDemo,
-  onSubmitInteraction,
-  onSubmitAccuse,
-}) => {
-  const componentId = instruction.op === "accuse" ? "accuse@1" : instruction.component;
-  const LoadedComponent = COMPONENT_LOADERS[componentId];
-
-  if (!LoadedComponent) {
-    return (
-      <div className="comic-panel" style={{ padding: "1rem", background: "var(--comic-crimson-soft)" }}>
-        Missing component renderer for <code>{componentId}</code>.
-      </div>
-    );
-  }
-
-  const intState = snapshot.interactionState;
-  const isPlayInteract = instruction.op === "interact" && instruction.mode === "play";
-  const maxHints = isPlayInteract ? Math.min(3, instruction.hints.length) : 0;
-  const hintsUsed = (intState?.hintsUsed ?? 0) as 0 | 1 | 2 | 3;
-
-  const activeHintText = (() => {
-    if (!intState?.activeHintKey) return undefined;
-    if (intState.activeHintKey === "@worked-item") {
-      if (intState.activeHintWorkedNote && program.strings[intState.activeHintWorkedNote]) {
-        return `Worked example locked: "${resolveText(intState.activeHintWorkedNote)}"`;
-      }
-      return "Watson locked one worked item for you so you can finish the rest.";
-    }
-    return resolveText(intState.activeHintKey);
-  })();
-
-  const offerHint =
-    isPlayInteract &&
-    maxHints > hintsUsed &&
-    policy.hintOfferAfterWrongs !== null &&
-    (intState?.attempts ?? 0) >= policy.hintOfferAfterWrongs;
-
-  const hostContext: HostRuntimeContext = {
-    ...(program.world ? { world: program.world } : {}),
-    proofs: program.proofs,
-    revealedClues: snapshot.tools.clues,
-    cast: registries.cast.actors,
-    wrongIndices: intState?.wrongIndices ?? [],
-    workedIndices: intState?.workedIndices ?? [],
-    attempts: intState?.attempts ?? 0,
-    watsonIntercepted: intState?.watsonIntercepted ?? false,
-    announce,
-  };
-
 function getComponentCopy(
   componentId: string,
   config: Record<string, unknown>
@@ -122,6 +61,26 @@ function getComponentCopy(
         fallbackTitle: "Test each witness story",
         instruction: "Use 'Suppose True' to spot clashes, then pick the consistent story.",
       };
+    case "choose@1":
+      return {
+        fallbackTitle: "Choose the best answer",
+        instruction: "Pick the strongest option and attach the supporting clue if asked.",
+      };
+    case "link@1":
+      return {
+        fallbackTitle: "Connect causes and effects",
+        instruction: "Tap a starting card, then tap its matching effect card to draw an arrow.",
+      };
+    case "probe@1":
+      return {
+        fallbackTitle: "Run a fair test",
+        instruction: "Change one factor at a time, run a test trial, then pick your conclusion.",
+      };
+    case "meter@1":
+      return {
+        fallbackTitle: "Rate likelihood & weight",
+        instruction: "Place each statement onto the right stop along the certainty scale.",
+      };
     default:
       return {
         fallbackTitle: "Filter the suspects",
@@ -130,6 +89,70 @@ function getComponentCopy(
   }
 }
 
+export const ComponentHost: React.FC<ComponentHostWrapperProps> = ({
+  program,
+  instruction,
+  snapshot,
+  policy,
+  registries,
+  resetNonce = 0,
+  resolveText,
+  speak,
+  announce,
+  onDraftChange,
+  onRequestHint,
+  onCompleteDemo,
+  onSubmitInteraction,
+  onSubmitAccuse,
+}) => {
+  const componentId = instruction.op === "accuse" ? "accuse@1" : instruction.component;
+  const LoadedComponent = COMPONENT_LOADERS[componentId];
+
+  if (!LoadedComponent) {
+    return (
+      <div className="comic-panel" style={{ padding: "1rem", background: "var(--comic-crimson-soft)" }}>
+        Missing component renderer for <code>{componentId}</code>.
+      </div>
+    );
+  }
+
+  const intState = snapshot.interactionState;
+  const isPlayInteract =
+    instruction.op === "interact" &&
+    instruction.mode === "play" &&
+    program.header.kind !== "check";
+  const maxHints = isPlayInteract ? Math.min(3, instruction.hints.length) : 0;
+  const hintsUsed = (intState?.hintsUsed ?? 0) as 0 | 1 | 2 | 3;
+
+  const activeHintText = (() => {
+    if (!intState?.activeHintKey) return undefined;
+    if (intState.activeHintKey === "@worked-item") {
+      if (intState.activeHintWorkedNote && program.strings[intState.activeHintWorkedNote]) {
+        return `Worked example locked: "${resolveText(intState.activeHintWorkedNote)}"`;
+      }
+      return "Watson locked one worked item for you so you can finish the rest.";
+    }
+    return resolveText(intState.activeHintKey);
+  })();
+
+  const offerHint =
+    isPlayInteract &&
+    maxHints > hintsUsed &&
+    policy.hintOfferAfterWrongs !== null &&
+    (intState?.attempts ?? 0) >= policy.hintOfferAfterWrongs;
+
+  const hostContext: HostRuntimeContext = {
+    ...(program.world ? { world: program.world } : {}),
+    proofs: program.proofs,
+    revealedClues: snapshot.tools.clues,
+    cast: registries.cast.actors,
+    wrongIndices: intState?.wrongIndices ?? [],
+    workedIndices: intState?.workedIndices ?? [],
+    attempts: intState?.attempts ?? 0,
+    watsonIntercepted: intState?.watsonIntercepted ?? false,
+    announce,
+  };
+
   const config: Record<string, unknown> =
     instruction.op === "accuse"
       ? {
@@ -137,6 +160,7 @@ function getComponentCopy(
           questionKey: instruction.questionKey,
           confidence: instruction.confidence,
           allowCantTell: instruction.allowCantTell ?? false,
+          cantTellExpected: instruction.cantTellExpected ?? false,
         }
       : instruction.config;
 

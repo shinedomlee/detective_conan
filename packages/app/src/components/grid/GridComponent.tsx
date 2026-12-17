@@ -79,7 +79,7 @@ export const GridComponent: React.FC<ComponentHostProps<CompiledGridConfig>> = (
 
   const cycleCell = (rowId: string, colId: string) => {
     const cellKey = `${rowId}:${colId}`;
-    if (lockedCells.has(cellKey)) return;
+    if (mode === "review" || lockedCells.has(cellKey)) return;
     setValidationMsg(null);
     const cur: GridMark = marksRef.current[cellKey] ?? "empty";
     const nextVal: GridMark = cur === "empty" ? "tick" : cur === "tick" ? "cross" : "empty";
@@ -158,15 +158,30 @@ export const GridComponent: React.FC<ComponentHostProps<CompiledGridConfig>> = (
         ) : (
           <span />
         )}
-        <label style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", fontSize: "0.82rem", fontWeight: 700, minHeight: "44px", cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={autoCross}
-            onChange={(e) => setAutoCross(e.target.checked)}
-          />
-          Auto-cross row &amp; column on ✓
-        </label>
+        {mode !== "review" && (
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", fontSize: "0.82rem", fontWeight: 700, minHeight: "44px", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={autoCross}
+              onChange={(e) => setAutoCross(e.target.checked)}
+            />
+            Auto-cross row &amp; column on ✓
+          </label>
+        )}
       </div>
+
+      {mode === "review" && (
+        <div className="comic-panel-sm review-summary-banner" data-testid="grid-review-banner">
+          <strong>Expected Grid Matches:</strong>{" "}
+          {config.rows
+            .map((r) => {
+              const solColId = config.solution[r.id];
+              const solCol = config.cols.find((c) => c.id === solColId);
+              return `${resolveText(r.labelKey)} -> ${solCol ? resolveText(solCol.labelKey) : String(solColId ?? "")}`;
+            })
+            .join(" · ")}
+        </div>
+      )}
 
       {validationMsg && (
         <div role="status" className="comic-panel-sm" style={{ padding: "0.7rem", background: "var(--comic-amber-soft)", fontWeight: 700 }}>

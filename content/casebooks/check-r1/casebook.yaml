@@ -1,0 +1,16 @@
+schemaVersion: 1
+id: CHECK-R1
+title: Before & After Reasoning Check
+description: "Short 5-puzzle check-up covering all 5 reasoning pillars without hints or accusations."
+rank: R1
+setting: school
+kind: check
+cases:
+  - id: CHECK-R1-PRE
+    order: 1
+    file: check-r1-pre.case.md
+    summary: "Baseline reasoning check across Fact vs Guess, Fair Tests, Rules, and Claims."
+  - id: CHECK-R1-POST
+    order: 2
+    file: check-r1-post.case.md
+    summary: "Follow-up reasoning check (Form B) to measure growth after finishing Rank 1 cases."

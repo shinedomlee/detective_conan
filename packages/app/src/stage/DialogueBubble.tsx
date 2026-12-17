@@ -11,6 +11,9 @@ const SPEAKER_BADGE_COLORS: Record<string, string> = {
   nina: "#5EEAD4",
   tomas: "#FDBA74",
   leo: "#A5B4FC",
+  prof_lim: "#86EFAC",
+  chef_hana: "#FED7AA",
+  sam: "#FDE047",
   narrator: "#E2E8F0",
 };
 

@@ -101,7 +101,7 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
 
   const assignItem = (idx: number, targetBin: string) => {
     const item = config.items[idx];
-    if (!item || item.locked || workedSet.has(idx)) return;
+    if (mode === "review" || !item || item.locked || workedSet.has(idx)) return;
     setValidationMsg(null);
     const next = { ...assignmentsRef.current, [idx]: targetBin };
     assignmentsRef.current = next;
@@ -280,7 +280,7 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
                     <button
                       key={bin.id}
                       type="button"
-                      disabled={isLocked}
+                      disabled={isLocked || mode === "review"}
                       aria-pressed={active}
                       className="control-btn"
                       style={{
@@ -295,14 +295,25 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
                   );
                 })}
               </div>
+              {mode === "review" && (
+                <div style={{ marginTop: "0.45rem", fontSize: "0.8rem", fontWeight: 700 }}>
+                  <span className={`pill-badge ${current === item.answer ? "pill-badge--emerald" : "pill-badge--crimson"}`}>
+                    {current === item.answer
+                      ? "Matched"
+                      : `Your stamp: ${current} | Correct: ${resolveText(config.bins.find((b) => b.id === item.answer)?.labelKey ?? item.answer)}`}
+                  </span>
+                </div>
+              )}
             </div>
           );
         })}
-        <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <button type="button" className="comic-btn comic-btn--primary" onClick={handleStampSubmit}>
-            Check answers
-          </button>
-        </div>
+        {mode !== "review" && (
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <button type="button" className="comic-btn comic-btn--primary" onClick={handleStampSubmit}>
+              Check answers
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -352,30 +363,41 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
     const isSelected = selectedId === String(idx);
     const text = resolveText(item.textKey);
 
-    if (isLocked) {
+    const cardReadOnly = isLocked || mode === "review";
+    const assignedBin = assignments[idx] ?? "unsorted";
+    const expectedLabel = resolveText(config.bins.find((b) => b.id === item.answer)?.labelKey ?? item.answer);
+
+    if (cardReadOnly) {
       return (
         <div
           key={item.textKey}
           data-testid={`classify-card-${idx}`}
-          data-locked="true"
-          className="draggable-card draggable-card--locked"
+          data-locked={isLocked ? "true" : undefined}
+          className={`draggable-card ${isLocked ? "draggable-card--locked" : ""}`}
         >
           <div style={{ fontWeight: 700, fontSize: "0.9em" }}>
             {idx + 1}. {text}
           </div>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
-            <span
-              style={{
-                fontSize: "0.72rem",
-                fontWeight: 800,
-                padding: "0.15rem 0.5rem",
-                borderRadius: "6px",
-                background: "var(--comic-paper)",
-                border: "1.5px solid var(--comic-ink)",
-              }}
-            >
-              {workedSet.has(idx) ? "Worked hint" : "Watson's example"} (Locked)
-            </span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+            {isLocked && (
+              <span
+                style={{
+                  fontSize: "0.72rem",
+                  fontWeight: 800,
+                  padding: "0.15rem 0.5rem",
+                  borderRadius: "6px",
+                  background: "var(--comic-paper)",
+                  border: "1.5px solid var(--comic-ink)",
+                }}
+              >
+                {workedSet.has(idx) ? "Worked hint" : "Watson's example"} (Locked)
+              </span>
+            )}
+            {mode === "review" && (
+              <span className={`pill-badge ${assignedBin === item.answer ? "pill-badge--emerald" : "pill-badge--crimson"}`}>
+                {assignedBin === item.answer ? `Matched (${expectedLabel})` : `Correct: ${expectedLabel}`}
+              </span>
+            )}
           </div>
         </div>
       );
@@ -530,8 +552,10 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
                   type="button"
                   data-testid={`place-bin-${bin.id}`}
                   aria-label={`Place selected card in ${label}`}
+                  disabled={mode === "review"}
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (mode === "review") return;
                     handleZoneClick(bin.id, label);
                   }}
                   style={{
@@ -544,7 +568,7 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "0.45rem",
-                    cursor: "pointer",
+                    cursor: mode === "review" ? "default" : "pointer",
                     padding: 0,
                   }}
                 >
@@ -579,14 +603,16 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
       )}
 
       {/* Action Footer */}
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "0.75rem" }}>
-        <button type="button" className="comic-btn comic-btn--ghost" onClick={handleResetUnsorted}>
-          Reset unsorted
-        </button>
-        <button type="button" data-testid="classify-submit-btn" className="comic-btn comic-btn--primary" onClick={handleSubmit}>
-          Check answers
-        </button>
-      </div>
+      {mode !== "review" && (
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "0.75rem" }}>
+          <button type="button" className="comic-btn comic-btn--ghost" onClick={handleResetUnsorted}>
+            Reset unsorted
+          </button>
+          <button type="button" data-testid="classify-submit-btn" className="comic-btn comic-btn--primary" onClick={handleSubmit}>
+            Check answers
+          </button>
+        </div>
+      )}
     </div>
   );
 };

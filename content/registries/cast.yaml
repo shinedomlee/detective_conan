@@ -54,3 +54,21 @@ actors:
     role: Cabin steward
     poses: [neutral, confused, happy, embarrassed]
     voiceHint: en-SG
+  prof_lim:
+    id: prof_lim
+    name: Prof. Lim
+    role: Science fair teacher
+    poses: [neutral, thinking, pointing, happy, surprised]
+    voiceHint: en-SG
+  chef_hana:
+    id: chef_hana
+    name: Chef Hana
+    role: Head baker
+    poses: [neutral, pointing, surprised, happy]
+    voiceHint: en-SG
+  sam:
+    id: sam
+    name: Sam
+    role: School hall monitor
+    poses: [neutral, confused, relieved, pointing]
+    voiceHint: en-SG

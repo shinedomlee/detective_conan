@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ParentPinRecordSchema,
+  PlaytestNoteRecordSchema,
   RingBufferLogger,
   VMSnapshotSchema,
   getTeachingPolicy,
@@ -8,19 +9,22 @@ import {
   type CaseProgramV1,
   type EarnedCardRecord,
   type LogEntry,
+  type PackCatalogEntry,
   type PackManifest,
   type ParentPinRecord,
   type PlayEvent,
+  type PlaytestNoteRecord,
   type Profile,
   type RuntimeRegistries,
   type VMSnapshot,
 } from "@dc/core";
-import { initVM, reduceVM, type VMAction, type VMEffect } from "@dc/engine";
+import { exportEventsToCsv, initVM, reduceVM, type VMAction, type VMEffect } from "@dc/engine";
 import {
   IdbStorageAdapter,
   PackLoadError,
   WebSpeechAdapter,
   createParentPinRecord,
+  loadPackCatalog,
   loadPackManifest,
   loadRuntimeRegistries,
   loadVerifiedCaseProgram,
@@ -36,6 +40,7 @@ const DEFAULT_PROFILE_ID = "chris";
 export interface UseCaseSessionDeps {
   storage?: StoragePort;
   speech?: SpeechPort;
+  packCatalogUrl?: string;
   packManifestUrl?: string;
   packBaseUrl?: string;
   registriesUrl?: string;
@@ -113,6 +118,12 @@ function makeDefaultProfile(): Profile {
 
 const META_ACTIVE_PROFILE = "active_profile";
 const META_PARENT_PIN = "parent_pin";
+const META_PLAYTEST_NOTES = "playtest_notes";
+
+function parsePlaytestNotesValue(value: unknown): PlaytestNoteRecord[] {
+  const parsed = PlaytestNoteRecordSchema.array().safeParse(value);
+  return parsed.success ? parsed.data : [];
+}
 
 async function loadParentData(
   storage: StoragePort,
@@ -122,12 +133,14 @@ async function loadParentData(
   allEvents: PlayEvent[];
   carryItems: CarryItemRecord[];
   parentPinRecord: ParentPinRecord | null;
+  playtestNotes: PlaytestNoteRecord[];
 }> {
-  const [profiles, allEvents, carryItems, pinMeta] = await Promise.all([
+  const [profiles, allEvents, carryItems, pinMeta, notesMeta] = await Promise.all([
     storage.listProfiles(),
     storage.listEvents(profileId),
     storage.listCarryItems(profileId),
     storage.getMeta(META_PARENT_PIN),
+    storage.getMeta(META_PLAYTEST_NOTES),
   ]);
   const pinParsed = pinMeta ? ParentPinRecordSchema.safeParse(pinMeta.value) : null;
   return {
@@ -135,6 +148,7 @@ async function loadParentData(
     allEvents,
     carryItems,
     parentPinRecord: pinParsed?.success ? pinParsed.data : null,
+    playtestNotes: notesMeta ? parsePlaytestNotesValue(notesMeta.value) : [],
   };
 }
 
@@ -167,6 +181,8 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
   const [allEvents, setAllEvents] = useState<PlayEvent[]>([]);
   const [carryItems, setCarryItems] = useState<CarryItemRecord[]>([]);
   const [parentPinRecord, setParentPinRecord] = useState<ParentPinRecord | null>(null);
+  const [playtestNotes, setPlaytestNotes] = useState<PlaytestNoteRecord[]>([]);
+  const [catalogPacks, setCatalogPacks] = useState<PackCatalogEntry[]>([]);
   const [sessionReminderDue, setSessionReminderDue] = useState(false);
   const sessionStartMsRef = useRef<number>(Date.now());
 
@@ -180,6 +196,9 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     profile: Profile;
     manifest: PackManifest;
     registries: RuntimeRegistries;
+    catalogPacks: PackCatalogEntry[];
+    manifestsByPackId: Map<string, PackManifest>;
+    baseUrlByPackId: Map<string, string>;
   } | null>(null);
   const eventCounterRef = useRef(0);
   const restartingRef = useRef(false);
@@ -255,7 +274,10 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       const base = import.meta.env.BASE_URL.endsWith("/")
         ? import.meta.env.BASE_URL
         : `${import.meta.env.BASE_URL}/`;
-      const baseUrl = deps.packBaseUrl ?? `${base}packs/cb1-airport`;
+      const baseUrl =
+        deps.packBaseUrl ??
+        cachedMetaRef.current?.baseUrlByPackId.get(manifest.packId) ??
+        `${base}packs/cb1-airport`;
 
       let program = programCacheRef.current.get(entry.id);
       if (!program) {
@@ -301,19 +323,68 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     const base = import.meta.env.BASE_URL.endsWith("/")
       ? import.meta.env.BASE_URL
       : `${import.meta.env.BASE_URL}/`;
-    const manifestUrl = deps.packManifestUrl ?? `${base}packs/cb1-airport/pack.json`;
+    const catalogUrl = deps.packCatalogUrl ?? `${base}packs/index.json`;
     const registriesUrl = deps.registriesUrl ?? `${base}registries/registries.json`;
 
     async function boot() {
       const seq = ++navSeqRef.current;
       try {
         void requestPersistentStorage();
-        const [registries, manifest] = await Promise.all([
-          loadRuntimeRegistries(registriesUrl),
-          loadPackManifest(manifestUrl),
-        ]);
+        const registries = await loadRuntimeRegistries(registriesUrl);
 
-        if (manifest.cases.length === 0) {
+        let loadedCatalogPacks: PackCatalogEntry[] = [];
+        const manifestsByPackId = new Map<string, PackManifest>();
+        const baseUrlByPackId = new Map<string, string>();
+
+        if (deps.packManifestUrl) {
+          const singleManifest = await loadPackManifest(deps.packManifestUrl);
+          manifestsByPackId.set(singleManifest.packId, singleManifest);
+          const singleBase = deps.packBaseUrl ?? deps.packManifestUrl.replace(/\/pack\.json$/, "");
+          baseUrlByPackId.set(singleManifest.packId, singleBase);
+          loadedCatalogPacks = [
+            {
+              packId: singleManifest.packId,
+              title: singleManifest.title,
+              ...(singleManifest.description !== undefined ? { description: singleManifest.description } : {}),
+              rank: singleManifest.rank,
+              setting: singleManifest.setting,
+              kind: singleManifest.kind ?? "story",
+              manifestUrl: deps.packManifestUrl,
+              baseUrl: singleBase,
+              caseCount: singleManifest.cases.length,
+            },
+          ];
+        } else {
+          const catalog = await loadPackCatalog(catalogUrl);
+          if (catalog.packs.length === 0) {
+            throw new PackLoadError("INVALID_MANIFEST", "Pack catalog contains no packs.");
+          }
+          const loadedManifests = await Promise.all(
+            catalog.packs.map((entry) => {
+              const resolvedUrl = entry.manifestUrl.startsWith("/")
+                ? entry.manifestUrl
+                : `${base}${entry.manifestUrl}`;
+              return loadPackManifest(resolvedUrl);
+            })
+          );
+          loadedCatalogPacks = catalog.packs;
+          catalog.packs.forEach((entry, idx) => {
+            const loadedManifest = loadedManifests[idx]!;
+            manifestsByPackId.set(loadedManifest.packId, loadedManifest);
+            const resolvedBase = entry.baseUrl.startsWith("/") ? entry.baseUrl : `${base}${entry.baseUrl}`;
+            baseUrlByPackId.set(loadedManifest.packId, resolvedBase);
+          });
+        }
+
+        const defaultManifest =
+          manifestsByPackId.get("CB1") ??
+          loadedCatalogPacks
+            .filter((p) => p.kind !== "check")
+            .map((p) => manifestsByPackId.get(p.packId))
+            .find((m): m is PackManifest => Boolean(m)) ??
+          [...manifestsByPackId.values()][0];
+
+        if (!defaultManifest || defaultManifest.cases.length === 0) {
           throw new PackLoadError("INVALID_MANIFEST", "Pack contains no cases.");
         }
 
@@ -336,19 +407,38 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         setAllEvents(parentData.allEvents);
         setCarryItems(parentData.carryItems);
         setParentPinRecord(parentData.parentPinRecord);
-
-        cachedMetaRef.current = { profile, manifest, registries };
+        setPlaytestNotes(parentData.playtestNotes);
+        setCatalogPacks(loadedCatalogPacks);
 
         const requestedCaseId = readRequestedCaseId();
+        let activeManifest = defaultManifest;
+        if (requestedCaseId) {
+          const owningManifest = [...manifestsByPackId.values()].find((m) =>
+            m.cases.some((c) => c.id === requestedCaseId)
+          );
+          if (owningManifest) {
+            activeManifest = owningManifest;
+          }
+        }
+
+        cachedMetaRef.current = {
+          profile,
+          manifest: activeManifest,
+          registries,
+          catalogPacks: loadedCatalogPacks,
+          manifestsByPackId,
+          baseUrlByPackId,
+        };
+
         let initialState: SessionLoadState;
-        if (requestedCaseId && manifest.cases.some((c) => c.id === requestedCaseId)) {
-          initialState = await buildReadyCaseState(requestedCaseId, profile, manifest, registries);
+        if (requestedCaseId && activeManifest.cases.some((c) => c.id === requestedCaseId)) {
+          initialState = await buildReadyCaseState(requestedCaseId, profile, activeManifest, registries);
         } else {
-          const progress = await loadCatalogProgress(storage, profile.id, manifest);
+          const progress = await loadCatalogProgress(storage, profile.id, activeManifest);
           initialState = {
             status: "welcome",
             profile,
-            manifest,
+            manifest: activeManifest,
             registries,
             snapshotsByCaseId: progress.snapshotsByCaseId,
             earnedCards: progress.earnedCards,
@@ -385,11 +475,17 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
 
         const requestedCaseId = readRequestedCaseId();
         try {
-          if (requestedCaseId && meta.manifest.cases.some((c) => c.id === requestedCaseId)) {
+          const owningManifest = requestedCaseId
+            ? [...meta.manifestsByPackId.values()].find((m) =>
+                m.cases.some((c) => c.id === requestedCaseId)
+              )
+            : undefined;
+          if (requestedCaseId && owningManifest) {
+            cachedMetaRef.current = { ...meta, manifest: owningManifest };
             const nextState = await buildReadyCaseState(
               requestedCaseId,
               meta.profile,
-              meta.manifest,
+              owningManifest,
               meta.registries
             );
             if (cancelled || seq !== navSeqRef.current) return;
@@ -433,7 +529,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       cancelled = true;
       window.removeEventListener("popstate", handlePopState);
     };
-  }, [buildReadyCaseState, deps.packManifestUrl, deps.registriesUrl, flushPendingDraft, logger, speech, storage, syncLogs]);
+  }, [buildReadyCaseState, deps.packBaseUrl, deps.packCatalogUrl, deps.packManifestUrl, deps.registriesUrl, flushPendingDraft, logger, speech, storage, syncLogs]);
 
   const unlockSpeech = useCallback(() => {
     speech.unlock();
@@ -631,7 +727,11 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
   const openCase = useCallback(
     async (caseId: string) => {
       const meta = cachedMetaRef.current;
-      if (!meta || !meta.manifest.cases.some((c) => c.id === caseId)) return;
+      if (!meta) return;
+      const owningManifest = [...meta.manifestsByPackId.values()].find((m) =>
+        m.cases.some((c) => c.id === caseId)
+      );
+      if (!owningManifest) return;
 
       const seq = ++navSeqRef.current;
       try {
@@ -640,10 +740,11 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         await flushPendingDraft();
         if (seq !== navSeqRef.current) return;
 
+        cachedMetaRef.current = { ...meta, manifest: owningManifest };
         const nextState = await buildReadyCaseState(
           caseId,
           meta.profile,
-          meta.manifest,
+          owningManifest,
           meta.registries
         );
         if (seq !== navSeqRef.current) return;
@@ -727,9 +828,48 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     }
   }, [flushPendingDraft, logger, reportStorageError, speech, storage]);
 
+  const selectPack = useCallback(
+    async (packId: string) => {
+      const meta = cachedMetaRef.current;
+      if (!meta) return;
+      const targetManifest = meta.manifestsByPackId.get(packId);
+      if (!targetManifest) return;
+
+      const seq = ++navSeqRef.current;
+      try {
+        speech.cancel();
+        await flushPendingDraft();
+        if (seq !== navSeqRef.current) return;
+
+        cachedMetaRef.current = { ...meta, manifest: targetManifest };
+        const progress = await loadCatalogProgress(storage, meta.profile.id, targetManifest);
+        if (seq !== navSeqRef.current) return;
+        updateBrowserCaseParam(null);
+        const nextState: SessionLoadState = {
+          status: "welcome",
+          profile: meta.profile,
+          manifest: targetManifest,
+          registries: meta.registries,
+          snapshotsByCaseId: progress.snapshotsByCaseId,
+          earnedCards: progress.earnedCards,
+        };
+        sessionRef.current = nextState;
+        setSession(nextState);
+        syncLogs();
+      } catch (err) {
+        if (seq !== navSeqRef.current) return;
+        reportStorageError("Pack selection failed", err);
+      }
+    },
+    [flushPendingDraft, reportStorageError, speech, storage, syncLogs]
+  );
+
   const exportBackup = useCallback(async () => {
     await flushPendingDraft();
-    const bundle = await storage.exportAll();
+    const rawBundle = await storage.exportAll();
+    const notesMeta = await storage.getMeta(META_PLAYTEST_NOTES);
+    const notes = notesMeta ? parsePlaytestNotesValue(notesMeta.value) : [];
+    const bundle = notes.length > 0 ? { ...rawBundle, playtestNotes: notes } : rawBundle;
     const json = JSON.stringify(bundle, null, 2);
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -737,8 +877,23 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     a.href = url;
     a.download = `detective-conan-save-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    globalThis.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [flushPendingDraft, storage]);
+
+  const exportCsv = useCallback(() => {
+    const meta = cachedMetaRef.current;
+    if (!meta) return;
+    const csv = exportEventsToCsv(allEvents, meta.registries.curriculum, {
+      profileId: meta.profile.id,
+    });
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `detective-conan-events-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    globalThis.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [allEvents]);
 
   const importBackup = useCallback(
     async (jsonText: string): Promise<{ ok: boolean; error?: string }> => {
@@ -749,12 +904,22 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       try {
         speech.cancel();
         await flushPendingDraft();
-        const parsedJson: unknown = JSON.parse(jsonText);
+        const parsedJson = JSON.parse(jsonText) as Record<string, unknown>;
         await storage.importAll(parsedJson);
+
+        if (Array.isArray(parsedJson["playtestNotes"])) {
+          const parsedNotes = parsePlaytestNotesValue(parsedJson["playtestNotes"]);
+          await storage.setMeta({ key: META_PLAYTEST_NOTES, value: parsedNotes });
+        }
 
         const activeMeta = await storage.getMeta(META_ACTIVE_PROFILE);
         const preferredId = typeof activeMeta?.value === "string" ? activeMeta.value : DEFAULT_PROFILE_ID;
-        const importedProfiles = await storage.listProfiles();
+        let importedProfiles = await storage.listProfiles();
+        if (importedProfiles.length === 0) {
+          const def = makeDefaultProfile();
+          await storage.saveProfile(def);
+          importedProfiles = [def];
+        }
         const reloadedProfile =
           importedProfiles.find((p) => p.id === preferredId) ??
           importedProfiles.find((p) => p.id === DEFAULT_PROFILE_ID) ??
@@ -765,6 +930,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         setAllEvents(parentData.allEvents);
         setCarryItems(parentData.carryItems);
         setParentPinRecord(parentData.parentPinRecord);
+        setPlaytestNotes(parentData.playtestNotes);
         if (cachedMetaRef.current) {
           cachedMetaRef.current = { ...cachedMetaRef.current, profile: reloadedProfile };
         }
@@ -885,6 +1051,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       setAllEvents(parentData.allEvents);
       setCarryItems(parentData.carryItems);
       setParentPinRecord(parentData.parentPinRecord);
+      setPlaytestNotes(parentData.playtestNotes);
       sessionStartMsRef.current = Date.now();
       setSessionReminderDue(false);
       updateBrowserCaseParam(null);
@@ -943,6 +1110,54 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     [parentPinRecord]
   );
 
+  const toggleWatsonCoPlay = useCallback(() => {
+    const cur = sessionRef.current;
+    if (cur.status !== "ready" && cur.status !== "welcome") return;
+    const nextValue = !(cur.profile.settings.watsonCoPlay ?? true);
+    const nextProfile: Profile = {
+      ...cur.profile,
+      settings: { ...cur.profile.settings, watsonCoPlay: nextValue },
+    };
+    if (cachedMetaRef.current) {
+      cachedMetaRef.current = { ...cachedMetaRef.current, profile: nextProfile };
+    }
+    setProfiles((prev) => prev.map((p) => (p.id === nextProfile.id ? nextProfile : p)));
+    const nextState: SessionLoadState = { ...cur, profile: nextProfile };
+    sessionRef.current = nextState;
+    setSession(nextState);
+    storage.saveProfile(nextProfile).catch((err) => reportStorageError("Watson co-play save failed", err));
+  }, [reportStorageError, storage]);
+
+  const addPlaytestNote = useCallback(
+    async (caseId: string, note: string) => {
+      const meta = cachedMetaRef.current;
+      if (!meta) return;
+      const trimmed = note.trim();
+      if (!trimmed) return;
+      const targetCaseId = caseId.trim() || "GENERAL";
+      const cachedProg = programCacheRef.current.get(targetCaseId);
+      const caseVersion = cachedProg?.header.version ?? "1.0.0";
+      const newRecord: PlaytestNoteRecord = PlaytestNoteRecordSchema.parse({
+        id: `note_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        profileId: meta.profile.id,
+        caseId: targetCaseId,
+        caseVersion,
+        note: trimmed,
+        createdAt: new Date().toISOString(),
+      });
+      try {
+        const existingMeta = await storage.getMeta(META_PLAYTEST_NOTES);
+        const existing = existingMeta ? parsePlaytestNotesValue(existingMeta.value) : [];
+        const nextNotes = [...existing, newRecord];
+        await storage.setMeta({ key: META_PLAYTEST_NOTES, value: nextNotes });
+        setPlaytestNotes(nextNotes);
+      } catch (err) {
+        reportStorageError("Playtest note save failed", err);
+      }
+    },
+    [reportStorageError, storage]
+  );
+
   return useMemo(
     () => ({
       session,
@@ -950,6 +1165,9 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       allEvents,
       carryItems,
       parentPinRecord,
+      playtestNotes,
+      catalogPacks,
+      activePackId: session.status === "ready" || session.status === "welcome" ? session.manifest.packId : null,
       sessionReminderDue,
       dismissSessionReminder,
       setSessionReminderMinutes,
@@ -969,32 +1187,41 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       speakManual,
       dispatchAction,
       toggleReadAloud,
+      toggleWatsonCoPlay,
       setTextSize,
+      selectPack,
       openCase,
       returnToWelcome,
       restartCase,
+      addPlaytestNote,
       exportBackup,
+      exportCsv,
       importBackup,
     }),
     [
+      addPlaytestNote,
       allEvents,
       announcement,
       carryItems,
+      catalogPacks,
       createProfile,
       dismissSessionReminder,
       dismissStorageWarning,
       dispatchAction,
       exportBackup,
+      exportCsv,
       importBackup,
       isSpeaking,
       logger,
       logs,
       openCase,
       parentPinRecord,
+      playtestNotes,
       profiles,
       resetNonce,
       restartCase,
       returnToWelcome,
+      selectPack,
       session,
       sessionReminderDue,
       setParentPin,
@@ -1004,6 +1231,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       storageWarning,
       switchProfile,
       toggleReadAloud,
+      toggleWatsonCoPlay,
       unlockSpeech,
       verifyParentPinCode,
     ]

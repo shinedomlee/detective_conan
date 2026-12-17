@@ -1,12 +1,20 @@
-import React, { useState } from "react";
-import type { PlayEvent, RuntimeRegistries, VMSnapshot } from "@dc/core";
+import React, { Suspense, useState } from "react";
+import type { CaseProgramV1, PlayEvent, RuntimeRegistries, VMSnapshot } from "@dc/core";
 import { BackupControls } from "../shell/BackupControls.js";
+
+const LazyReasoningAutopsyPanel = React.lazy(() =>
+  import("../autopsy/ReasoningAutopsyPanel.js").then((m) => ({
+    default: m.ReasoningAutopsyPanel,
+  }))
+);
 
 export interface CaseWrapUpProps {
   mode: "card.award" | "carry" | "end";
   unitId?: string;
   carryText?: string;
   snapshot: VMSnapshot;
+  program?: CaseProgramV1;
+  profileId?: string;
   registries: RuntimeRegistries;
   events: readonly PlayEvent[];
   onContinue?: () => void;
@@ -22,6 +30,8 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
   unitId,
   carryText,
   snapshot,
+  program,
+  profileId,
   registries,
   events,
   onContinue,
@@ -31,11 +41,11 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
   onBackToCases,
   onOpenParentDashboard,
 }) => {
-  const [tab, setTab] = useState<"player" | "parent">("player");
+  const [tab, setTab] = useState<"player" | "parent" | "autopsy">("player");
 
   const cardUnits = unitId ? [unitId] : snapshot.earnedCards;
-  const primaryUnitId = cardUnits[0] ?? "F1";
-  const unitDef = registries.curriculum.units[primaryUnitId];
+  const primaryUnitId = cardUnits[0];
+  const unitDef = primaryUnitId ? registries.curriculum.units[primaryUnitId] : undefined;
 
   const uniqueTraps = [...new Set(events.flatMap((e) => e.traps))];
   const provedEvent = [...events].reverse().find((e) => e.proofStatus === "proved");
@@ -89,6 +99,21 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
               onClick={() => setTab("parent")}
             >
               Parent peek
+            </button>
+            <button
+              type="button"
+              data-testid="wrap-autopsy-btn"
+              aria-pressed={tab === "autopsy"}
+              className="size-btn"
+              style={{
+                padding: "0 0.9rem",
+                borderLeft: "2px solid var(--comic-ink)",
+                background: tab === "autopsy" ? "var(--comic-cobalt)" : "#FFFFFF",
+                color: tab === "autopsy" ? "#FFFFFF" : "var(--comic-ink)",
+              }}
+              onClick={() => setTab("autopsy")}
+            >
+              Autopsy
             </button>
           </div>
         </div>
@@ -286,6 +311,25 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
               Export Telemetry &amp; Save JSON
             </button>
           </div>
+        </div>
+      )}
+
+      {mode === "end" && tab === "autopsy" && (
+        <div data-testid="autopsy-tab-content">
+          {program ? (
+            <Suspense fallback={<div style={{ padding: "0.75rem" }}>Loading Reasoning Autopsy...</div>}>
+              <LazyReasoningAutopsyPanel
+                program={program}
+                events={events}
+                {...(profileId ? { profileId } : {})}
+                registries={registries}
+              />
+            </Suspense>
+          ) : (
+            <div className="comic-panel-sm" style={{ padding: "0.85rem" }}>
+              Reasoning Autopsy requires an active case program.
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -413,3 +413,341 @@ units:
       D6-P1:
         name: Suspect-trait deduction grid
         component: grid@1
+
+  E1:
+    pillar: E
+    kidName: Find the rule
+    formalName: Inductive rule hypothesis & testing
+    opensAt: R1
+    card:
+      rule: "Test your rule against every example — even one mismatch breaks it."
+      example: "If an Osaka pass opens the gate once, 'Tokyo passes only' cannot be the rule."
+    objectives:
+      E1.R1.a: { rank: R1, text: "Pick the hidden rule that fits every observed example and back it with a clue" }
+    traps:
+      E1-T1:
+        name: Picked rule contradicted by an example
+        defaultFeedback: "Check every single example on the Clue Board — one counterexample breaks that rule!"
+      E1-T2:
+        name: Attached irrelevant support clue
+        defaultFeedback: "Pick a clue that directly proves why this rule holds and the others fail."
+    patterns:
+      E1-P1:
+        name: Rule selection with evidence
+        component: choose@1
+
+  E2:
+    pillar: E
+    kidName: Counterexamples
+    formalName: Falsification & causal links
+    opensAt: R1
+    card:
+      rule: "Connect each effect to the cause that actually triggered it, never a decoy."
+      example: "The open window fan knocked the dominoes down, not the lucky green pencil."
+    objectives:
+      E2.R1.a: { rank: R1, text: "Connect each cause cleanly to its real effect and reject broken rules" }
+    traps:
+      E2-T1:
+        name: Linked decoy cause instead of real cause
+        defaultFeedback: "Watch the real chain of events — did that detail actually touch the result?"
+      E2-T2:
+        name: Confused correlation story with direct link
+        defaultFeedback: "Two things near each other do not always cause each other. Check the clues!"
+    patterns:
+      E2-P1:
+        name: Causal & counterexample link board
+        component: link@1
+
+  E3:
+    pillar: E
+    kidName: Hypotheses
+    formalName: Rival stories & best overall fit
+    opensAt: R1
+    card:
+      rule: "Pick the story that explains every clue — even the awkward clue other stories ignore."
+      example: "The dog theory misses the high shelf prints, while the broom story explains all clues."
+    objectives:
+      E3.R1.a: { rank: R1, text: "Compare rival stories and choose the one explaining every clue without leftover facts" }
+    traps:
+      E3-T1:
+        name: Ignored an awkward clue that breaks favorite story
+        defaultFeedback: "Does your chosen story explain EVERY clue on the board, including the odd one?"
+      E3-T2:
+        name: Backed hypothesis with wrong supporting clue
+        defaultFeedback: "Pick the clue that rules out the rival story rather than fitting both."
+    patterns:
+      E3-P1:
+        name: Rival hypothesis chooser
+        component: choose@1
+
+  E4:
+    pillar: E
+    kidName: Test by analogy
+    formalName: Analogical mapping & where likeness breaks
+    opensAt: R1
+    card:
+      rule: "An old case can guide you, but test the key factor to see if the match holds."
+      example: "Two gliders share a color, yet wing fold width—not paint—changed flight distance."
+    objectives:
+      E4.R1.a: { rank: R1, text: "Check where an old case matches a new case and test whether the same factor holds" }
+    traps:
+      E4-T1:
+        name: Trusted surface likeness without running fair check
+        defaultFeedback: "Look past matching colors! Run a fair test changing one thing at a time."
+      E4-T2:
+        name: Picked conclusion before checking tested factor
+        defaultFeedback: "Check your test log carefully — which factor actually changed the result?"
+    patterns:
+      E4-P1:
+        name: Controlled analogy check
+        component: probe@1
+
+  E5:
+    pillar: E
+    kidName: Update your story
+    formalName: Belief revision when new evidence arrives
+    opensAt: R1
+    card:
+      rule: "When a fresh clue breaks your first idea, update the chain instead of guarding it."
+      example: "Once the hall log proves Sam left early, move your suspicion link to the real cause."
+    objectives:
+      E5.R1.a: { rank: R1, text: "Update causal links when a new clue overturns the first theory" }
+    traps:
+      E5-T1:
+        name: Kept stale link after overturning clue
+        defaultFeedback: "New evidence changed the picture — drop the busted link and test the fresh clue!"
+      E5-T2:
+        name: Dropped proven link unnecessarily
+        defaultFeedback: "Keep the links backed by verified facts while updating the broken arrow."
+    patterns:
+      E5-P1:
+        name: Evidence-update link map
+        component: link@1
+
+  I1:
+    pillar: I
+    kidName: Fair tests
+    formalName: Control of variables strategy
+    opensAt: R1
+    card:
+      rule: "Change one thing at a time while holding everything else equal."
+      example: "To test wing shape, keep paper weight and fold style identical to the baseline."
+    objectives:
+      I1.R1.a: { rank: R1, text: "Design a fair test changing one factor at a time to identify what made the difference" }
+    traps:
+      I1-T1:
+        name: Changed two factors at once (unfair test)
+        defaultFeedback: "Oops — two factors changed at once! Hold the other settings steady so the test is fair."
+      I1-T2:
+        name: Drew wrong conclusion from test result
+        defaultFeedback: "Read your fair trial row again — only changing the target factor shifted the outcome."
+    patterns:
+      I1-P1:
+        name: Fair single-variable test bench
+        component: probe@1
+
+  I2:
+    pillar: I
+    kidName: Pattern & sample
+    formalName: Generalizing from unbiased samples
+    opensAt: R1
+    card:
+      rule: "Check who was sampled before believing a rule about the whole group."
+      example: "Checking only the front desk misses half the hall — check every shelf."
+    objectives:
+      I2.R1.a: { rank: R1, text: "Judge whether a sample supports a general claim or cherry-picks one corner" }
+    traps:
+      I2-T1:
+        name: Generalized from a skewed or tiny sample
+        defaultFeedback: "Was the whole hall checked, or only a small corner sample?"
+      I2-T2:
+        name: Picked weak sample evidence
+        defaultFeedback: "Attach the clue that actually covers the full group, not one lucky pick."
+    patterns:
+      I2-P1:
+        name: Sample validity choice
+        component: choose@1
+
+  I3:
+    pillar: I
+    kidName: Likely or sure?
+    formalName: Qualitative probability scale
+    opensAt: R1
+    card:
+      rule: "Place outcomes from Impossible (0%) to Likely to Certain (100%). Leave room for rare exceptions."
+      example: "Picking red from 9 red and 1 blue is Likely, never Certain."
+    objectives:
+      I3.R1.a: { rank: R1, text: "Place everyday claims accurately across Impossible, Possible, Likely, and Certain" }
+    traps:
+      I3-T1:
+        name: Treated a likely event as 100% certain
+        defaultFeedback: "Could the rare item still show up? If yes, it cannot be 100% Certain!"
+      I3-T2:
+        name: Treated a possible event as impossible
+        defaultFeedback: "Even a slim chance is still Possible — reserve Impossible for zero-chance cases."
+    patterns:
+      I3-P1:
+        name: Likelihood scale meter
+        component: meter@1
+
+  I4:
+    pillar: I
+    kidName: Weigh evidence
+    formalName: Comparing strength of clues
+    opensAt: R1
+    card:
+      rule: "A clue is strong when only the guilty party would leave it behind."
+      example: "Common blue ink fits many students; a rare green stamp narrows it down sharply."
+    objectives:
+      I4.R1.a: { rank: R1, text: "Rate how strongly a clue points to one culprit over innocent alternatives" }
+    traps:
+      I4-T1:
+        name: Over-rated a common everyday trait as proof
+        defaultFeedback: "Wait — could innocent people also have that common trait? Do not over-rate it!"
+      I4-T2:
+        name: Under-rated a rare diagnostic clue
+        defaultFeedback: "Look how few suspects match this rare clue — it carries strong weight!"
+    patterns:
+      I4-P1:
+        name: Evidence weight meter
+        component: meter@1
+
+  I5:
+    pillar: I
+    kidName: Cause or luck?
+    formalName: Distinguishing coincidence from real cause
+    opensAt: R1
+    card:
+      rule: "Just because A happened before B does not mean A caused B."
+      example: "The lights flickered after Hasty sneezed by pure timing, not sneeze power!"
+    objectives:
+      I5.R1.a: { rank: R1, text: "Separate genuine physical causes from mere coincidence or superstition" }
+    traps:
+      I5-T1:
+        name: Linked lucky charm or coincidence as cause
+        defaultFeedback: "Happening right before an event can be coincidence — follow the physical mechanism!"
+      I5-T2:
+        name: Missed true physical chain
+        defaultFeedback: "Trace what physically moved or triggered the next step in the room."
+    patterns:
+      I5-P1:
+        name: Cause vs coincidence map
+        component: link@1
+
+  C1:
+    pillar: C
+    kidName: Testimony check
+    formalName: Source reliability & independent corroboration
+    opensAt: R1
+    card:
+      rule: "Check three things about a witness: clear view, independent backing, and any reason to fib."
+      example: "Two witnesses who only repeated Hasty count as one echo, not two checks."
+    objectives:
+      C1.R1.a: { rank: R1, text: "Judge which witness had a clear view, independent backing, and no motive to twist the story" }
+    traps:
+      C1-T1:
+        name: Trusted copied or blocked testimony
+        defaultFeedback: "Could this witness actually see the counter clearly, or did they only copy hearsay?"
+      C1-T2:
+        name: Picked wrong corroborating clue
+        defaultFeedback: "Pick the independent clue that backs up the witness with a clear line of sight."
+    patterns:
+      C1-P1:
+        name: Witness reliability choice
+        component: choose@1
+
+  C2:
+    pillar: C
+    kidName: Claims & reasons
+    formalName: Mapping claims to supporting reasons
+    opensAt: R1
+    card:
+      rule: "Every accusation claim needs a verified clue tied directly to it — not loose guesswork."
+      example: "Pair 'flour footprints at the pantry' with 'sneakers left white flour prints'."
+    objectives:
+      C2.R1.a: { rank: R1, text: "Link each detective claim to the verified clue that supports it" }
+    traps:
+      C2-T1:
+        name: Linked unsupported claim to irrelevant fact
+        defaultFeedback: "That fact does not back the claim — connect the clue that actually supports it."
+      C2-T2:
+        name: Left a key reason unlinked
+        defaultFeedback: "Check every claim box so each conclusion has its supporting reason attached."
+    patterns:
+      C2-P1:
+        name: Claim-to-reason link map
+        component: link@1
+
+  C3:
+    pillar: C
+    kidName: Spot weak tricks
+    formalName: Sorting strong evidence from weak tricks
+    opensAt: R1
+    card:
+      rule: "Name-calling, 'everyone says so', and vague boasts prove nothing — keep only checkable evidence."
+      example: "'Everyone knows Leo loves cookies' is bandwagon noise; a flour smudge is evidence."
+    objectives:
+      C3.R1.a: { rank: R1, text: "Sort persuasive tricks like name-calling or bandwagon claims apart from strong evidence" }
+    traps:
+      C3-T1:
+        name: Fooled by argument trick
+        defaultFeedback: "Watch out! Popularity or teasing sounds loud, but it is a weak trick without facts."
+      C3-T2:
+        name: Dismissed verifiable reason as a trick
+        defaultFeedback: "Wait — that statement cites a real checkable clue! Keep solid evidence in Strong clue."
+    patterns:
+      C3-P1:
+        name: Strong evidence vs weak trick bins
+        component: classify@1
+        defaults:
+          variant: bins
+          bins:
+            - { id: strong, label: Strong clue, icon: check }
+            - { id: weak, label: Weak trick, icon: thought }
+        defaultTraps:
+          strong: { weak: C3-T2 }
+          weak:   { strong: C3-T1 }
+
+  C4:
+    pillar: C
+    kidName: Mind traps
+    formalName: Resisting anchoring & confirmation bias
+    opensAt: R1
+    card:
+      rule: "Do not hug your first hunch — ask 'what clue could prove my favorite guess wrong?'"
+      example: "Even if the red hat grabs attention first, check the crumb trail that breaks that hunch."
+    objectives:
+      C4.R1.a: { rank: R1, text: "Notice when an early hunch anchors attention and choose the balanced test instead" }
+    traps:
+      C4-T1:
+        name: Anchored on first suspect and ignored disconfirming clue
+        defaultFeedback: "You stuck with the opening hunch! Check what clue rules that suspect out."
+      C4-T2:
+        name: Picked biased clue instead of test clue
+        defaultFeedback: "Pick the balanced clue that tests your hunch rather than chasing confirmation."
+    patterns:
+      C4-P1:
+        name: Anti-bias decision choice
+        component: choose@1
+
+  C5:
+    pillar: C
+    kidName: How sure am I?
+    formalName: Metacognitive calibration of certainty
+    opensAt: R1
+    card:
+      rule: "Say 'Sure' only when the clues rule out every rival; say 'Think' or 'Guess' while doubt remains."
+      example: "Two suspects remaining means 'Think' or 'Possible', never 'Sure'."
+    objectives:
+      C5.R1.a: { rank: R1, text: "Match spoken certainty (Guess, Think, Sure) accurately to how tightly the clues prove a case" }
+    traps:
+      C5-T1:
+        name: Claimed Sure while options still remain
+        defaultFeedback: "Another option still fits! Save Certain/Sure for cases where zero rivals remain."
+      C5-T2:
+        name: Claimed Guess on a proven deduction
+        defaultFeedback: "Look closely — all clues already lock down one exact answer!"
+    patterns:
+      C5-P1:
+        name: Certainty calibration meter
+        component: meter@1

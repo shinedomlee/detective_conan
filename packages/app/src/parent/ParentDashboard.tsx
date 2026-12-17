@@ -2,18 +2,26 @@ import React, { useMemo, useRef, useState } from "react";
 import {
   type CarryItemRecord,
   type PlayEvent,
+  type PlaytestNoteRecord,
   type Profile,
   type RuntimeRegistries,
 } from "@dc/core";
-import { computeTopTraps, computeUnitMastery, recommendSideCases } from "@dc/engine";
+import {
+  computeBeforeAfterComparison,
+  computeCalibration,
+  computeTopTraps,
+  computeUnitMastery,
+  recommendSideCases,
+} from "@dc/engine";
 import { isValidPinFormat } from "@dc/adapters";
 import { BackupControls } from "../shell/BackupControls.js";
 
-type DashboardTab = "mastery" | "traps" | "history" | "settings";
+type DashboardTab = "mastery" | "traps" | "check" | "history" | "settings";
 
 const TABS: Array<{ id: DashboardTab; label: string }> = [
   { id: "mastery", label: "Mastery" },
   { id: "traps", label: "Traps & Review" },
+  { id: "check", label: "Calibration & Check" },
   { id: "history", label: "History & Carry" },
   { id: "settings", label: "Profiles & Settings" },
 ];
@@ -24,10 +32,16 @@ export interface ParentDashboardProps {
   registries: RuntimeRegistries;
   events: readonly PlayEvent[];
   carryItems: readonly CarryItemRecord[];
+  playtestNotes?: readonly PlaytestNoteRecord[];
+  checkCases?: readonly { id: string; title: string }[];
   onClose: () => void;
   onSwitchProfile: (profileId: string) => Promise<void>;
   onCreateProfile: (name: string, avatar: string) => Promise<void>;
   onSetReminderMinutes: (minutes: number) => void;
+  onToggleWatsonCoPlay?: () => void;
+  onAddPlaytestNote?: (caseId: string, note: string) => Promise<void>;
+  onExportCsv?: () => void;
+  onLaunchCase?: (caseId: string) => void;
   onChangePin: (newPin: string) => Promise<void>;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => Promise<{ ok: boolean; error?: string }>;
@@ -46,10 +60,16 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   registries,
   events,
   carryItems,
+  playtestNotes = [],
+  checkCases = [],
   onClose,
   onSwitchProfile,
   onCreateProfile,
   onSetReminderMinutes,
+  onToggleWatsonCoPlay,
+  onAddPlaytestNote,
+  onExportCsv,
+  onLaunchCase,
   onChangePin,
   onExportBackup,
   onImportBackup,
@@ -59,6 +79,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const [newName, setNewName] = useState("");
   const [newAvatar, setNewAvatar] = useState("watson");
   const [newPin, setNewPin] = useState("");
+  const [noteCaseId, setNoteCaseId] = useState("CB1-01");
+  const [noteText, setNoteText] = useState("");
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -78,6 +100,32 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
     () => recommendSideCases(masteryMap, topTraps, registries.curriculum),
     [masteryMap, registries.curriculum, topTraps]
   );
+  const calibration = useMemo(
+    () => computeCalibration(events, { profileId: profile.id }),
+    [events, profile.id]
+  );
+  const beforeAfter = useMemo(
+    () => computeBeforeAfterComparison(events, registries.curriculum, { profileId: profile.id }),
+    [events, profile.id, registries.curriculum]
+  );
+  const profileNotes = useMemo(
+    () => playtestNotes.filter((n) => n.profileId === profile.id).slice().reverse(),
+    [playtestNotes, profile.id]
+  );
+
+  const handleNoteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddPlaytestNote || !noteText.trim()) return;
+    setBusy(true);
+    try {
+      await onAddPlaytestNote(noteCaseId.trim() || "GENERAL", noteText.trim());
+      setNoteText("");
+    } catch (err) {
+      setSettingsMsg(err instanceof Error ? err.message : "Could not save playtest note.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleTabKeyDown = (idx: number, e: React.KeyboardEvent) => {
     let next = idx;
@@ -258,6 +306,153 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           </section>
 
           <section
+            id="parent-panel-check"
+            role="tabpanel"
+            aria-labelledby="parent-tab-check"
+            hidden={activeTab !== "check"}
+            data-testid="parent-panel-check"
+            style={{ display: activeTab === "check" ? "flex" : "none", flexDirection: "column", gap: "1rem" }}
+          >
+            <div className="comic-panel-sm" style={{ padding: "0.85rem" }} data-testid="calibration-panel">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+                <h2 style={{ fontSize: "1rem", fontWeight: 800, margin: 0 }}>Confidence Calibration</h2>
+                {onExportCsv && (
+                  <button
+                    type="button"
+                    data-testid="export-csv-btn"
+                    className="comic-btn comic-btn--ghost"
+                    style={{ minHeight: "38px", padding: "0.35rem 0.75rem", fontSize: "0.82rem" }}
+                    onClick={onExportCsv}
+                  >
+                    Export CSV Telemetry
+                  </button>
+                )}
+              </div>
+              <p style={{ margin: "0.45rem 0", fontSize: "0.88rem", fontWeight: 600 }}>
+                {calibration.insight}
+              </p>
+              <div style={{ fontSize: "0.82rem", color: "var(--comic-muted)", marginBottom: "0.6rem" }}>
+                Rated predictions: <strong>{calibration.totalRated}</strong> · Calibration score:{" "}
+                <strong>{calibration.score !== null ? `${calibration.score}%` : "—"}</strong>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "0.5rem" }}>
+                {calibration.buckets.map((bucket) => (
+                  <div key={bucket.level} className="comic-panel-sm" style={{ padding: "0.65rem", background: "var(--comic-tint)" }}>
+                    <div style={{ fontWeight: 800, textTransform: "uppercase", fontSize: "0.78rem" }}>
+                      {bucket.level} (target {Math.round(bucket.targetRate * 100)}%)
+                    </div>
+                    <div style={{ fontSize: "0.9rem", fontWeight: 700, marginTop: "0.2rem" }}>
+                      {bucket.total === 0
+                        ? "No ratings yet"
+                        : `${bucket.correct}/${bucket.total} (${Math.round((bucket.accuracy ?? 0) * 100)}%)`}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="comic-panel-sm" style={{ padding: "0.85rem" }} data-testid="before-after-panel">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.45rem" }}>
+                <h2 style={{ fontSize: "1rem", fontWeight: 800, margin: 0 }}>Before &amp; After Check Pack</h2>
+                {onLaunchCase && checkCases.length > 0 && (
+                  <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+                    {checkCases.map((chk) => (
+                      <button
+                        key={chk.id}
+                        type="button"
+                        data-testid={chk.id === "CHECK-R1-PRE" ? "launch-check-pre-btn" : chk.id === "CHECK-R1-POST" ? "launch-check-post-btn" : `launch-${chk.id}`}
+                        className="comic-btn comic-btn--primary"
+                        style={{ minHeight: "38px", padding: "0.35rem 0.75rem", fontSize: "0.82rem" }}
+                        onClick={() => {
+                          onLaunchCase(chk.id);
+                          onClose();
+                        }}
+                      >
+                        Run {chk.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <p style={{ margin: "0 0 0.5rem", fontSize: "0.86rem", fontWeight: 600 }}>
+                {beforeAfter.summary}
+              </p>
+              {beforeAfter.units.length > 0 && (
+                <div tabIndex={0} role="region" aria-label="Before and after unit comparison" className="table-wrapper">
+                  <table className="logic-grid-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Unit</th>
+                        <th scope="col">Group</th>
+                        <th scope="col">Before</th>
+                        <th scope="col">After</th>
+                        <th scope="col">Delta</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {beforeAfter.units.map((u) => (
+                        <tr key={u.unitId}>
+                          <th scope="row">{u.unitId} · {u.kidName}</th>
+                          <td>{u.taught ? "Taught" : "Untaught"}</td>
+                          <td>{u.preAccuracy !== null ? `${Math.round(u.preAccuracy * 100)}%` : "—"}</td>
+                          <td>{u.postAccuracy !== null ? `${Math.round(u.postAccuracy * 100)}%` : "—"}</td>
+                          <td>{u.delta !== null ? `${u.delta >= 0 ? "+" : ""}${Math.round(u.delta * 100)}%` : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="comic-panel-sm" style={{ padding: "0.85rem" }} data-testid="playtest-notes-section">
+              <h2 style={{ fontSize: "1rem", fontWeight: 800, marginTop: 0, marginBottom: "0.5rem" }}>
+                Playtest Notes ({profileNotes.length})
+              </h2>
+              {onAddPlaytestNote && (
+                <form onSubmit={(e) => void handleNoteSubmit(e)} style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center", marginBottom: "0.65rem" }}>
+                  <label htmlFor="playtest-note-case-input" className="visually-hidden">Case ID</label>
+                  <input
+                    id="playtest-note-case-input"
+                    data-testid="playtest-note-case"
+                    type="text"
+                    value={noteCaseId}
+                    onChange={(e) => setNoteCaseId(e.target.value)}
+                    placeholder="Case ID (e.g. CB2-01)"
+                    style={{ width: "145px", padding: "0.5rem 0.65rem", minHeight: "42px", borderRadius: "8px", border: "2px solid var(--comic-ink)", font: "inherit" }}
+                  />
+                  <label htmlFor="playtest-note-text-input" className="visually-hidden">Observation note</label>
+                  <input
+                    id="playtest-note-text-input"
+                    data-testid="playtest-note-input"
+                    type="text"
+                    value={noteText}
+                    onChange={(e) => setNoteText(e.target.value)}
+                    placeholder="Record parent or playtest observation..."
+                    style={{ flex: 1, minWidth: "200px", padding: "0.5rem 0.65rem", minHeight: "42px", borderRadius: "8px", border: "2px solid var(--comic-ink)", font: "inherit" }}
+                  />
+                  <button type="submit" disabled={busy || !noteText.trim()} data-testid="playtest-note-submit" className="comic-btn comic-btn--primary">
+                    Save Note
+                  </button>
+                </form>
+              )}
+              {profileNotes.length === 0 ? (
+                <div style={{ fontSize: "0.84rem", color: "var(--comic-muted)", fontWeight: 600 }}>
+                  No playtest observations recorded yet.
+                </div>
+              ) : (
+                <ul style={{ margin: 0, paddingLeft: "1.2rem", display: "grid", gap: "0.35rem" }}>
+                  {profileNotes.map((n) => (
+                    <li key={n.id} style={{ fontSize: "0.86rem", fontWeight: 600 }}>
+                      <strong>{n.caseId}</strong> ({n.createdAt.slice(0, 10)}): {n.note}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+
+          <section
             id="parent-panel-history"
             role="tabpanel"
             aria-labelledby="parent-tab-history"
@@ -405,6 +600,26 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 <option value={30}>Every 30 min</option>
               </select>
             </div>
+
+            {onToggleWatsonCoPlay && (
+              <div className="comic-panel-sm" style={{ padding: "0.85rem", display: "flex", flexWrap: "wrap", gap: "1rem", alignItems: "center", justifyContent: "space-between" }}>
+                <div>
+                  <h2 style={{ fontSize: "0.98rem", fontWeight: 800, margin: 0 }}>Watson Co-Play Prompt</h2>
+                  <div style={{ fontSize: "0.82rem", color: "var(--comic-muted)", fontWeight: 600 }}>
+                    Show a non-blocking prompt card during accusation steps for parent-child explanation checks.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="watson-coplay-toggle"
+                  aria-pressed={profile.settings.watsonCoPlay !== false}
+                  className={`comic-btn ${profile.settings.watsonCoPlay !== false ? "comic-btn--emerald" : "comic-btn--ghost"}`}
+                  onClick={onToggleWatsonCoPlay}
+                >
+                  {profile.settings.watsonCoPlay !== false ? "Co-Play On" : "Co-Play Off"}
+                </button>
+              </div>
+            )}
 
             <form onSubmit={(e) => void handlePinUpdate(e)} className="comic-panel-sm" style={{ padding: "0.85rem", display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center", justifyContent: "space-between" }}>
               <label htmlFor="change-pin-input" style={{ fontWeight: 800 }}>Update 4-Digit Parent PIN</label>

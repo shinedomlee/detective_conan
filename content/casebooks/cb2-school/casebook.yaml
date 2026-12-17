@@ -1,0 +1,31 @@
+schemaVersion: 1
+id: CB2
+title: Casebook 2 — Maple Primary School
+description: "Rank 1 · Explanation & Induction mysteries at Maple Primary School"
+rank: R1
+setting: school
+cases:
+  - id: CB2-01
+    order: 1
+    file: cb2-01-science-fair-volcano.case.md
+    summary: "Find which rule fits every foaming volcano tray and link real causes."
+  - id: CB2-02
+    order: 2
+    file: cb2-02-wilted-bean-plant.case.md
+    summary: "Compare rival explanations for a wilted bean sprout and run one fair test."
+  - id: CB2-03
+    order: 3
+    file: cb2-03-noisy-hallway-rumor.case.md
+    summary: "Test paper-glider likenesses and update your causal map when new evidence arrives."
+  - id: CB2-04
+    order: 4
+    file: cb2-04-missing-canteen-apples.case.md
+    summary: "Check biased samples and witness sightlines to solve the canteen apple mystery."
+  - id: CB2-05
+    order: 5
+    file: cb2-05-lucky-quiz-pencil.case.md
+    summary: "Place claims on the likelihood meter and weigh strong clues apart from common traits."
+  - id: CB2-06
+    order: 6
+    file: cb2-06-locked-trophy-cabinet.case.md
+    summary: "Separate lucky-whistle coincidence from physical causes at the trophy cabinet."

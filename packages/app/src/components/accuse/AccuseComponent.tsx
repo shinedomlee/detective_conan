@@ -24,6 +24,7 @@ const CONFIDENCE_OPTIONS: { id: ConfidenceLevel; label: string }[] = [
 
 export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>> = ({
   config: rawConfig,
+  mode,
   initialDraft,
   context,
   resolveText,
@@ -31,6 +32,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
   onDraftChange,
   onSubmit,
 }) => {
+  const isReview = mode === "review";
   const config = useMemo(() => CompiledAccuseConfigSchema.parse(rawConfig), [rawConfig]);
   const world = context?.world;
   const revealedClues = context?.revealedClues ?? [];
@@ -71,6 +73,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
   };
 
   const toggleClue = (clueId: string) => {
+    if (isReview) return;
     const next = attachedClues.includes(clueId)
       ? attachedClues.filter((id) => id !== clueId)
       : [...attachedClues, clueId];
@@ -106,6 +109,19 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
           Justify, don&apos;t guess
         </span>
       </div>
+
+      {isReview && (() => {
+        const proofSpec = context?.proofs?.[config.unknown];
+        return (
+          <div className="comic-panel-sm review-summary-banner" data-testid="accuse-review-banner">
+            <strong>Review Mode:</strong>{" "}
+            Your answer: <strong>{selectedAnswer ?? "none"}</strong>
+            {proofSpec
+              ? ` | Expected: ${config.cantTellExpected || proofSpec.sets.length === 0 ? "cant_tell" : proofSpec.answer}${!config.cantTellExpected && proofSpec.sets[0]?.length ? ` (Proof clues: ${proofSpec.sets[0].join(", ")})` : ""}`
+              : ""}
+          </div>
+        );
+      })()}
 
       {context?.watsonIntercepted && (
         <div
@@ -156,6 +172,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
                 type="button"
                 data-testid={`accuse-answer-${id}`}
                 aria-pressed={picked}
+                disabled={isReview}
                 className="comic-btn"
                 style={{
                   background: picked ? "var(--comic-cobalt)" : "var(--comic-tint)",
@@ -163,6 +180,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
                   boxShadow: "none",
                 }}
                 onClick={() => {
+                  if (isReview) return;
                   setSelectedAnswer(id);
                   setValidationMsg(null);
                   emitDraft(id, attachedClues, confidence);
@@ -179,6 +197,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
               type="button"
               data-testid="accuse-answer-cant_tell"
               aria-pressed={selectedAnswer === "cant_tell"}
+              disabled={isReview}
               className="comic-btn"
               style={{
                 background: selectedAnswer === "cant_tell" ? "var(--comic-cobalt)" : "var(--comic-tint)",
@@ -186,6 +205,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
                 boxShadow: "none",
               }}
               onClick={() => {
+                if (isReview) return;
                 setSelectedAnswer("cant_tell");
                 setValidationMsg(null);
                 emitDraft("cant_tell", attachedClues, confidence);
@@ -214,6 +234,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
                 type="button"
                 data-testid={`accuse-clue-${clueId}`}
                 aria-pressed={attached}
+                disabled={isReview}
                 className="comic-panel-sm"
                 style={{
                   padding: "0.75rem",
@@ -269,6 +290,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
                   type="button"
                   data-testid={`accuse-conf-${opt.id}`}
                   aria-pressed={active}
+                  disabled={isReview}
                   className={`size-btn${idx === 1 ? " size-btn--mid" : ""}`}
                   style={{
                     minWidth: "82px",
@@ -277,6 +299,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
                     color: "var(--comic-ink)",
                   }}
                   onClick={() => {
+                    if (isReview) return;
                     setConfidence(opt.id);
                     emitDraft(selectedAnswer, attachedClues, opt.id);
                   }}
@@ -289,19 +312,21 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
         </div>
       )}
 
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
-        <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--comic-muted)" }}>
-          Watson checks your proof before locking it in at Rank 1.
-        </span>
-        <button
-          type="button"
-          data-testid="accuse-submit-btn"
-          className="comic-btn comic-btn--success"
-          onClick={handlePresent}
-        >
-          Present proof
-        </button>
-      </div>
+      {!isReview && (
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
+          <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--comic-muted)" }}>
+            Watson checks your proof before locking it in at Rank 1.
+          </span>
+          <button
+            type="button"
+            data-testid="accuse-submit-btn"
+            className="comic-btn comic-btn--success"
+            onClick={handlePresent}
+          >
+            Present proof
+          </button>
+        </div>
+      )}
     </div>
   );
 };
