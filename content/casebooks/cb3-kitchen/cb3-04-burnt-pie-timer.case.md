@@ -58,10 +58,11 @@ prompt: "Place kitchen events in exact time order from 16:00 to 16:25."
 slots: ["16:00", "16:10", "16:25"]
 events:
   - { id: e1, text: "16:00 — Pie slid in at gentle 180C.", position: 0 }
-  - { id: e2, text: "16:10 — Leo saw golden light crust.", position: 1 }
-  - { id: e3, text: "16:25 — Dial clicked up to hot 220C.", position: 2 }
+  - { id: e2, text: "16:10 — Leo saw golden light crust.", position: 1, traps: { "0": D3-T1, "2": D3-T1 } }
+  - { id: e3, text: "16:25 — Dial clicked up to hot 220C.", position: 2, traps: { "0": D3-T1, "1": D3-T1 } }
 hints:
   - "Compare 16:00, 16:10, and 16:25 on the clock."
+  - "Slide pie in at 16:00, Leo checks at 16:10, dial spikes at 16:25."
 :::
 @on wrong
 WATSON: Match the three timestamps: 16:00, then 16:10, then 16:25.
@@ -84,6 +85,7 @@ solution:
 traps:
   "cl_char->r_low": C2-T1
   "cl_gold->r_high": C2-T2
+wrongEdgeTrap: C2-T1
 hints:
   - "Gentle 180C does not scorch pie edges."
   - "Match 'Crust golden at 16:10' with 'Gentle 180C earlier'."

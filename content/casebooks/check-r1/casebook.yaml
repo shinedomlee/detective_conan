@@ -1,7 +1,7 @@
 schemaVersion: 1
 id: CHECK-R1
 title: Before & After Reasoning Check
-description: "Short 5-puzzle check-up covering all 5 reasoning pillars without hints or accusations."
+description: "12-task reasoning check across 6 units (4 taught Rank-1 skills plus 2 Rank-2 control units), without hints or accusations."
 rank: R1
 setting: school
 kind: check

@@ -33,7 +33,8 @@ import {
   type SpeechPort,
   type StoragePort,
 } from "@dc/adapters";
-import { AVAILABLE_COMPONENTS } from "../host/componentRegistry.js";
+import { AVAILABLE_COMPONENTS, preloadCaseComponents } from "../host/componentRegistry.js";
+import { computeCaseLockMap, type CaseLockStatus } from "../welcome/caseCatalog.js";
 
 const DEFAULT_PROFILE_ID = "chris";
 
@@ -49,6 +50,15 @@ export interface UseCaseSessionDeps {
 export type SessionLoadState =
   | { status: "loading" }
   | { status: "error"; code: string; message: string; canReturnToCasebook: boolean }
+  | {
+      status: "version_mismatch";
+      profile: Profile;
+      manifest: PackManifest;
+      registries: RuntimeRegistries;
+      program: CaseProgramV1;
+      savedVersion: string | null;
+      reason: "version_changed" | "corrupted_save";
+    }
   | {
       status: "welcome";
       profile: Profile;
@@ -73,6 +83,11 @@ function readRequestedCaseId(): string | null {
   return raw && raw.trim().length > 0 ? raw.trim() : null;
 }
 
+function isDebugQueryBypass(): boolean {
+  if (typeof window === "undefined") return false;
+  return new URLSearchParams(window.location.search).get("debug") === "1";
+}
+
 function updateBrowserCaseParam(caseId: string | null): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
@@ -84,25 +99,45 @@ function updateBrowserCaseParam(caseId: string | null): void {
   window.history.pushState({ caseId }, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
-async function loadCatalogProgress(
+const META_SOLVED_CASES_PREFIX = "solved_cases::";
+
+function parseSolvedCasesValue(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((v): v is string => typeof v === "string" && v.length > 0);
+}
+
+async function loadAllCatalogProgress(
   storage: StoragePort,
   profileId: string,
-  manifest: PackManifest
-): Promise<{ snapshotsByCaseId: Record<string, VMSnapshot>; earnedCards: EarnedCardRecord[] }> {
-  const [snapList, earnedCards] = await Promise.all([
-    Promise.all(manifest.cases.map((c) => storage.getSnapshot(profileId, c.id))),
+  manifestsByPackId: ReadonlyMap<string, PackManifest>
+): Promise<{
+  snapshotsByCaseId: Record<string, VMSnapshot>;
+  earnedCards: EarnedCardRecord[];
+  solvedCaseIds: string[];
+}> {
+  const allCases = [...manifestsByPackId.values()].flatMap((m) => m.cases);
+  const [snapList, earnedCards, solvedMeta] = await Promise.all([
+    Promise.all(allCases.map((c) => storage.getSnapshot(profileId, c.id))),
     storage.listCards(profileId),
+    storage.getMeta(`${META_SOLVED_CASES_PREFIX}${profileId}`),
   ]);
   const snapshotsByCaseId: Record<string, VMSnapshot> = {};
-  manifest.cases.forEach((c, idx) => {
+  const solvedSet = new Set<string>(parseSolvedCasesValue(solvedMeta?.value));
+  allCases.forEach((c, idx) => {
     const raw = snapList[idx];
     if (!raw) return;
     const parsed = VMSnapshotSchema.safeParse(raw);
     if (parsed.success) {
       snapshotsByCaseId[c.id] = parsed.data;
+      if (parsed.data.completed) {
+        solvedSet.add(c.id);
+      }
     }
   });
-  return { snapshotsByCaseId, earnedCards };
+  for (const card of earnedCards) {
+    solvedSet.add(card.caseId);
+  }
+  return { snapshotsByCaseId, earnedCards, solvedCaseIds: [...solvedSet] };
 }
 
 function makeDefaultProfile(): Profile {
@@ -112,7 +147,13 @@ function makeDefaultProfile(): Profile {
     avatar: "watson",
     rank: "R1",
     createdAt: new Date().toISOString(),
-    settings: { readAloud: true, textSize: "m", sessionReminderMinutes: 20, watsonCoPlay: true },
+    settings: {
+      readAloud: true,
+      textSize: "m",
+      sessionReminderMinutes: 20,
+      watsonCoPlay: true,
+      unlockAllCases: false,
+    },
   };
 }
 
@@ -183,6 +224,9 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
   const [parentPinRecord, setParentPinRecord] = useState<ParentPinRecord | null>(null);
   const [playtestNotes, setPlaytestNotes] = useState<PlaytestNoteRecord[]>([]);
   const [catalogPacks, setCatalogPacks] = useState<PackCatalogEntry[]>([]);
+  const [allSnapshotsByCaseId, setAllSnapshotsByCaseId] = useState<Record<string, VMSnapshot>>({});
+  const [solvedCaseIds, setSolvedCaseIds] = useState<string[]>([]);
+  const [allManifests, setAllManifests] = useState<PackManifest[]>([]);
   const [sessionReminderDue, setSessionReminderDue] = useState(false);
   const sessionStartMsRef = useRef<number>(Date.now());
 
@@ -289,11 +333,17 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         programCacheRef.current.set(entry.id, program);
       }
 
+      // Eagerly preload component chunks required by this case before entering Stage (EN-02)
+      const neededComponents = new Set<string>();
+      for (const ins of program.program) {
+        if (ins.op === "interact") neededComponents.add(ins.component);
+        if (ins.op === "accuse") neededComponents.add("accuse@1");
+      }
+      await preloadCaseComponents([...neededComponents]);
+
       const existingSnapshot = await storage.getSnapshot(profile.id, program.header.id);
       let snapshot: VMSnapshot;
-      if (existingSnapshot && existingSnapshot.caseVersion === program.header.version) {
-        snapshot = VMSnapshotSchema.parse(existingSnapshot);
-      } else {
+      if (!existingSnapshot) {
         snapshot = initVM({
           profileId: profile.id,
           program,
@@ -301,8 +351,36 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
           deps: { logger },
         }).state;
         await storage.saveSnapshot(snapshot);
+      } else {
+        const parsedSnap = VMSnapshotSchema.safeParse(existingSnapshot);
+        if (!parsedSnap.success) {
+          logger.warn("storage", `Corrupted snapshot detected for '${program.header.id}'`);
+          return {
+            status: "version_mismatch",
+            profile,
+            manifest,
+            registries,
+            program,
+            savedVersion: null,
+            reason: "corrupted_save",
+          };
+        }
+        if (parsedSnap.data.caseVersion !== program.header.version) {
+          logger.info("storage", `Version change for '${program.header.id}': saved=${parsedSnap.data.caseVersion}, pack=${program.header.version}`);
+          return {
+            status: "version_mismatch",
+            profile,
+            manifest,
+            registries,
+            program,
+            savedVersion: parsedSnap.data.caseVersion,
+            reason: "version_changed",
+          };
+        }
+        snapshot = parsedSnap.data;
       }
 
+      setAllSnapshotsByCaseId((prev) => ({ ...prev, [snapshot.caseId]: snapshot }));
       const events = await storage.listEvents(profile.id, program.header.id);
 
       return {
@@ -330,9 +408,9 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       const seq = ++navSeqRef.current;
       try {
         void requestPersistentStorage();
-        const registries = await loadRuntimeRegistries(registriesUrl);
 
         let loadedCatalogPacks: PackCatalogEntry[] = [];
+        let registriesExpectedSha: string | undefined;
         const manifestsByPackId = new Map<string, PackManifest>();
         const baseUrlByPackId = new Map<string, string>();
 
@@ -359,12 +437,17 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
           if (catalog.packs.length === 0) {
             throw new PackLoadError("INVALID_MANIFEST", "Pack catalog contains no packs.");
           }
+          registriesExpectedSha = catalog.registriesSha256;
           const loadedManifests = await Promise.all(
             catalog.packs.map((entry) => {
               const resolvedUrl = entry.manifestUrl.startsWith("/")
                 ? entry.manifestUrl
                 : `${base}${entry.manifestUrl}`;
-              return loadPackManifest(resolvedUrl);
+              return loadPackManifest(
+                resolvedUrl,
+                undefined,
+                entry.sha256
+              );
             })
           );
           loadedCatalogPacks = catalog.packs;
@@ -375,6 +458,12 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
             baseUrlByPackId.set(loadedManifest.packId, resolvedBase);
           });
         }
+
+        const registries = await loadRuntimeRegistries(
+          registriesUrl,
+          undefined,
+          registriesExpectedSha
+        );
 
         const defaultManifest =
           manifestsByPackId.get("CB1") ??
@@ -402,6 +491,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
           allProfiles[0]!;
 
         const parentData = await loadParentData(storage, profile.id);
+        const allProgress = await loadAllCatalogProgress(storage, profile.id, manifestsByPackId);
         if (cancelled) return;
         setProfiles(parentData.profiles.length > 0 ? parentData.profiles : allProfiles);
         setAllEvents(parentData.allEvents);
@@ -409,10 +499,22 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         setParentPinRecord(parentData.parentPinRecord);
         setPlaytestNotes(parentData.playtestNotes);
         setCatalogPacks(loadedCatalogPacks);
+        setAllManifests([...manifestsByPackId.values()]);
+        setAllSnapshotsByCaseId(allProgress.snapshotsByCaseId);
+        setSolvedCaseIds(allProgress.solvedCaseIds);
+
+        const initialLocks = computeCaseLockMap(
+          manifestsByPackId,
+          new Map(Object.entries(allProgress.snapshotsByCaseId)),
+          Boolean(profile.settings.unlockAllCases) || isDebugQueryBypass(),
+          new Set(allProgress.solvedCaseIds)
+        );
 
         const requestedCaseId = readRequestedCaseId();
+        const isRequestedUnlocked =
+          requestedCaseId !== null && initialLocks.get(requestedCaseId)?.locked !== true;
         let activeManifest = defaultManifest;
-        if (requestedCaseId) {
+        if (requestedCaseId && isRequestedUnlocked) {
           const owningManifest = [...manifestsByPackId.values()].find((m) =>
             m.cases.some((c) => c.id === requestedCaseId)
           );
@@ -431,17 +533,28 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         };
 
         let initialState: SessionLoadState;
-        if (requestedCaseId && activeManifest.cases.some((c) => c.id === requestedCaseId)) {
-          initialState = await buildReadyCaseState(requestedCaseId, profile, activeManifest, registries);
-        } else {
-          const progress = await loadCatalogProgress(storage, profile.id, activeManifest);
+        if (requestedCaseId && !isRequestedUnlocked) {
+          const lockReason = initialLocks.get(requestedCaseId)?.reason;
+          if (lockReason) setAnnouncement(lockReason);
+          updateBrowserCaseParam(null);
           initialState = {
             status: "welcome",
             profile,
             manifest: activeManifest,
             registries,
-            snapshotsByCaseId: progress.snapshotsByCaseId,
-            earnedCards: progress.earnedCards,
+            snapshotsByCaseId: allProgress.snapshotsByCaseId,
+            earnedCards: allProgress.earnedCards,
+          };
+        } else if (requestedCaseId && activeManifest.cases.some((c) => c.id === requestedCaseId)) {
+          initialState = await buildReadyCaseState(requestedCaseId, profile, activeManifest, registries);
+        } else {
+          initialState = {
+            status: "welcome",
+            profile,
+            manifest: activeManifest,
+            registries,
+            snapshotsByCaseId: allProgress.snapshotsByCaseId,
+            earnedCards: allProgress.earnedCards,
           };
         }
 
@@ -475,11 +588,20 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
 
         const requestedCaseId = readRequestedCaseId();
         try {
-          const owningManifest = requestedCaseId
-            ? [...meta.manifestsByPackId.values()].find((m) =>
-                m.cases.some((c) => c.id === requestedCaseId)
-              )
-            : undefined;
+          const progress = await loadAllCatalogProgress(storage, meta.profile.id, meta.manifestsByPackId);
+          setSolvedCaseIds(progress.solvedCaseIds);
+          const locks = computeCaseLockMap(
+            meta.manifestsByPackId,
+            new Map(Object.entries(progress.snapshotsByCaseId)),
+            Boolean(meta.profile.settings.unlockAllCases) || isDebugQueryBypass(),
+            new Set(progress.solvedCaseIds)
+          );
+          const owningManifest =
+            requestedCaseId && locks.get(requestedCaseId)?.locked !== true
+              ? [...meta.manifestsByPackId.values()].find((m) =>
+                  m.cases.some((c) => c.id === requestedCaseId)
+                )
+              : undefined;
           if (requestedCaseId && owningManifest) {
             cachedMetaRef.current = { ...meta, manifest: owningManifest };
             const nextState = await buildReadyCaseState(
@@ -493,8 +615,8 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
             setSession(nextState);
             setResetNonce((n) => n + 1);
           } else {
-            const progress = await loadCatalogProgress(storage, meta.profile.id, meta.manifest);
             if (cancelled || seq !== navSeqRef.current) return;
+            setAllSnapshotsByCaseId(progress.snapshotsByCaseId);
             const nextState: SessionLoadState = {
               status: "welcome",
               profile: meta.profile,
@@ -630,6 +752,18 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
           ...(cardsToAward.length > 0 ? { awardCards: cardsToAward } : {}),
           ...(carriesToEnqueue.length > 0 ? { carryItems: carriesToEnqueue } : {}),
         });
+        setAllSnapshotsByCaseId((prev) => ({ ...prev, [nextSnapshot.caseId]: nextSnapshot }));
+        if (nextSnapshot.completed) {
+          const solvedMetaKey = `${META_SOLVED_CASES_PREFIX}${profile.id}`;
+          const existingMeta = await storage.getMeta(solvedMetaKey);
+          const nextSolvedSet = new Set<string>(parseSolvedCasesValue(existingMeta?.value));
+          if (!nextSolvedSet.has(nextSnapshot.caseId)) {
+            nextSolvedSet.add(nextSnapshot.caseId);
+            const nextSolvedList = [...nextSolvedSet];
+            await storage.setMeta({ key: solvedMetaKey, value: nextSolvedList });
+            setSolvedCaseIds((prev) => [...new Set([...prev, ...nextSolvedList])]);
+          }
+        }
       } catch (err) {
         reportStorageError("Step persistence failed", err);
       }
@@ -735,6 +869,22 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
 
       const seq = ++navSeqRef.current;
       try {
+        const progress = await loadAllCatalogProgress(storage, meta.profile.id, meta.manifestsByPackId);
+        if (seq !== navSeqRef.current) return;
+        setAllSnapshotsByCaseId(progress.snapshotsByCaseId);
+        setSolvedCaseIds(progress.solvedCaseIds);
+        const locks = computeCaseLockMap(
+          meta.manifestsByPackId,
+          new Map(Object.entries(progress.snapshotsByCaseId)),
+          Boolean(meta.profile.settings.unlockAllCases) || isDebugQueryBypass(),
+          new Set(progress.solvedCaseIds)
+        );
+        const lockStatus = locks.get(caseId);
+        if (lockStatus?.locked) {
+          setAnnouncement(lockStatus.reason ?? "This case is locked.");
+          return;
+        }
+
         speech.unlock();
         speech.cancel();
         await flushPendingDraft();
@@ -767,7 +917,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         });
       }
     },
-    [buildReadyCaseState, flushPendingDraft, logger, speech, syncLogs]
+    [buildReadyCaseState, flushPendingDraft, logger, speech, storage, syncLogs]
   );
 
   const returnToWelcome = useCallback(async () => {
@@ -778,8 +928,10 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       speech.cancel();
       await flushPendingDraft();
       if (seq !== navSeqRef.current) return;
-      const progress = await loadCatalogProgress(storage, meta.profile.id, meta.manifest);
+      const progress = await loadAllCatalogProgress(storage, meta.profile.id, meta.manifestsByPackId);
       if (seq !== navSeqRef.current) return;
+      setAllSnapshotsByCaseId(progress.snapshotsByCaseId);
+      setSolvedCaseIds(progress.solvedCaseIds);
       updateBrowserCaseParam(null);
       const nextState: SessionLoadState = {
         status: "welcome",
@@ -798,6 +950,37 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     }
   }, [flushPendingDraft, reportStorageError, speech, storage, syncLogs]);
 
+  const startFreshFromMismatch = useCallback(async () => {
+    const cur = sessionRef.current;
+    if (cur.status !== "version_mismatch") return;
+    try {
+      const fresh = initVM({
+        profileId: cur.profile.id,
+        program: cur.program,
+        policy: getTeachingPolicy(cur.program.header.rank),
+        deps: { logger },
+      }).state;
+      await storage.saveSnapshot(fresh);
+      setAllSnapshotsByCaseId((prev) => ({ ...prev, [fresh.caseId]: fresh }));
+      const events = await storage.listEvents(cur.profile.id, cur.program.header.id);
+      const nextState: SessionLoadState = {
+        status: "ready",
+        profile: cur.profile,
+        manifest: cur.manifest,
+        registries: cur.registries,
+        program: cur.program,
+        snapshot: fresh,
+        events,
+      };
+      sessionRef.current = nextState;
+      setSession(nextState);
+      setResetNonce((n) => n + 1);
+      syncLogs();
+    } catch (err) {
+      reportStorageError("Could not start fresh save", err);
+    }
+  }, [logger, reportStorageError, storage, syncLogs]);
+
   const restartCase = useCallback(async () => {
     if (restartingRef.current) return;
     const cur = sessionRef.current;
@@ -814,6 +997,7 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         deps: { logger },
       });
       await storage.saveSnapshot(initRes.state);
+      setAllSnapshotsByCaseId((prev) => ({ ...prev, [initRes.state.caseId]: initRes.state }));
       const nextState: SessionLoadState = {
         ...cur,
         snapshot: initRes.state,
@@ -842,8 +1026,10 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         if (seq !== navSeqRef.current) return;
 
         cachedMetaRef.current = { ...meta, manifest: targetManifest };
-        const progress = await loadCatalogProgress(storage, meta.profile.id, targetManifest);
-        if (seq !== navSeqRef.current) return;
+      const progress = await loadAllCatalogProgress(storage, meta.profile.id, meta.manifestsByPackId);
+      if (seq !== navSeqRef.current) return;
+      setAllSnapshotsByCaseId(progress.snapshotsByCaseId);
+      setSolvedCaseIds(progress.solvedCaseIds);
         updateBrowserCaseParam(null);
         const nextState: SessionLoadState = {
           status: "welcome",
@@ -934,9 +1120,23 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         if (cachedMetaRef.current) {
           cachedMetaRef.current = { ...cachedMetaRef.current, profile: reloadedProfile };
         }
-        const progress = await loadCatalogProgress(storage, reloadedProfile.id, cur.manifest);
+        const meta = cachedMetaRef.current;
+        const progress = meta
+          ? await loadAllCatalogProgress(storage, reloadedProfile.id, meta.manifestsByPackId)
+          : { snapshotsByCaseId: {}, earnedCards: [], solvedCaseIds: [] };
+        setAllSnapshotsByCaseId(progress.snapshotsByCaseId);
+        setSolvedCaseIds(progress.solvedCaseIds);
 
-        if (cur.status === "ready") {
+        const postImportLocks = meta
+          ? computeCaseLockMap(
+              meta.manifestsByPackId,
+              new Map(Object.entries(progress.snapshotsByCaseId)),
+              Boolean(reloadedProfile.settings.unlockAllCases) || isDebugQueryBypass(),
+              new Set(progress.solvedCaseIds)
+            )
+          : null;
+
+        if (cur.status === "ready" && postImportLocks?.get(cur.program.header.id)?.locked !== true) {
           let reloadedSnap = await storage.getSnapshot(reloadedProfile.id, cur.program.header.id);
           if (!reloadedSnap || reloadedSnap.caseVersion !== cur.program.header.version) {
             reloadedSnap = initVM({
@@ -958,9 +1158,14 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
           setSession(nextState);
           setResetNonce((n) => n + 1);
         } else {
+          if (cur.status === "ready") {
+            updateBrowserCaseParam(null);
+          }
           const nextState: SessionLoadState = {
-            ...cur,
+            status: "welcome",
             profile: reloadedProfile,
+            manifest: cur.manifest,
+            registries: cur.registries,
             snapshotsByCaseId: progress.snapshotsByCaseId,
             earnedCards: progress.earnedCards,
           };
@@ -1041,10 +1246,12 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       await storage.setMeta({ key: META_ACTIVE_PROFILE, value: target.id });
       if (seq !== navSeqRef.current) return;
       const [progress, parentData] = await Promise.all([
-        loadCatalogProgress(storage, target.id, meta.manifest),
+        loadAllCatalogProgress(storage, target.id, meta.manifestsByPackId),
         loadParentData(storage, target.id),
       ]);
       if (seq !== navSeqRef.current) return;
+      setAllSnapshotsByCaseId(progress.snapshotsByCaseId);
+      setSolvedCaseIds(progress.solvedCaseIds);
 
       cachedMetaRef.current = { ...meta, profile: target };
       setProfiles(parentData.profiles);
@@ -1085,7 +1292,13 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         avatar,
         rank: "R1",
         createdAt: new Date().toISOString(),
-        settings: { readAloud: true, textSize: "m", sessionReminderMinutes: 20, watsonCoPlay: true },
+        settings: {
+          readAloud: true,
+          textSize: "m",
+          sessionReminderMinutes: 20,
+          watsonCoPlay: true,
+          unlockAllCases: false,
+        },
       };
       await storage.saveProfile(created);
       await switchProfile(created.id);
@@ -1128,6 +1341,24 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     storage.saveProfile(nextProfile).catch((err) => reportStorageError("Watson co-play save failed", err));
   }, [reportStorageError, storage]);
 
+  const toggleUnlockAllCases = useCallback(() => {
+    const cur = sessionRef.current;
+    if (cur.status !== "ready" && cur.status !== "welcome" && cur.status !== "version_mismatch") return;
+    const nextValue = !cur.profile.settings.unlockAllCases;
+    const nextProfile: Profile = {
+      ...cur.profile,
+      settings: { ...cur.profile.settings, unlockAllCases: nextValue },
+    };
+    if (cachedMetaRef.current) {
+      cachedMetaRef.current = { ...cachedMetaRef.current, profile: nextProfile };
+    }
+    setProfiles((prev) => prev.map((p) => (p.id === nextProfile.id ? nextProfile : p)));
+    const nextState: SessionLoadState = { ...cur, profile: nextProfile };
+    sessionRef.current = nextState;
+    setSession(nextState);
+    storage.saveProfile(nextProfile).catch((err) => reportStorageError("Unlock setting save failed", err));
+  }, [reportStorageError, storage]);
+
   const addPlaytestNote = useCallback(
     async (caseId: string, note: string) => {
       const meta = cachedMetaRef.current;
@@ -1136,12 +1367,24 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       if (!trimmed) return;
       const targetCaseId = caseId.trim() || "GENERAL";
       const cachedProg = programCacheRef.current.get(targetCaseId);
-      const caseVersion = cachedProg?.header.version ?? "1.0.0";
+      const manifestEntry = [...meta.manifestsByPackId.values()]
+        .flatMap((m) => m.cases)
+        .find((c) => c.id === targetCaseId);
+      const caseVersion =
+        cachedProg?.header.version ??
+        manifestEntry?.version ??
+        (targetCaseId === "GENERAL" ? "N/A" : "unknown");
+      const caseEvents = allEvents.filter(
+        (ev) => ev.profileId === meta.profile.id && ev.caseId === targetCaseId
+      );
+      const anchorEventId = caseEvents[caseEvents.length - 1]?.eventId;
       const newRecord: PlaytestNoteRecord = PlaytestNoteRecordSchema.parse({
         id: `note_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         profileId: meta.profile.id,
         caseId: targetCaseId,
         caseVersion,
+        ...(anchorEventId !== undefined ? { anchorEventId } : {}),
+        eventCount: caseEvents.length,
         note: trimmed,
         createdAt: new Date().toISOString(),
       });
@@ -1155,7 +1398,34 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         reportStorageError("Playtest note save failed", err);
       }
     },
-    [reportStorageError, storage]
+    [allEvents, reportStorageError, storage]
+  );
+
+  const lockMap: ReadonlyMap<string, CaseLockStatus> = useMemo(() => {
+    const mapByPack = new Map(allManifests.map((m) => [m.packId, m]));
+    const unlockFlag =
+      (session.status === "welcome" || session.status === "ready" || session.status === "version_mismatch")
+        ? Boolean(session.profile.settings.unlockAllCases) || isDebugQueryBypass()
+        : false;
+    return computeCaseLockMap(
+      mapByPack,
+      new Map(Object.entries(allSnapshotsByCaseId)),
+      unlockFlag,
+      new Set(solvedCaseIds)
+    );
+  }, [allManifests, allSnapshotsByCaseId, session, solvedCaseIds]);
+
+  const allCaseOptions = useMemo(
+    () =>
+      allManifests.flatMap((m) =>
+        m.cases.map((c) => ({
+          id: c.id,
+          title: c.title ?? c.id,
+          version: c.version ?? "unknown",
+          packId: m.packId,
+        }))
+      ),
+    [allManifests]
   );
 
   return useMemo(
@@ -1163,10 +1433,14 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       session,
       profiles,
       allEvents,
+      allSnapshotsByCaseId,
       carryItems,
       parentPinRecord,
       playtestNotes,
       catalogPacks,
+      allManifests,
+      allCaseOptions,
+      lockMap,
       activePackId: session.status === "ready" || session.status === "welcome" ? session.manifest.packId : null,
       sessionReminderDue,
       dismissSessionReminder,
@@ -1188,11 +1462,13 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       dispatchAction,
       toggleReadAloud,
       toggleWatsonCoPlay,
+      toggleUnlockAllCases,
       setTextSize,
       selectPack,
       openCase,
       returnToWelcome,
       restartCase,
+      startFreshFromMismatch,
       addPlaytestNote,
       exportBackup,
       exportCsv,
@@ -1200,7 +1476,10 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
     }),
     [
       addPlaytestNote,
+      allCaseOptions,
       allEvents,
+      allManifests,
+      allSnapshotsByCaseId,
       announcement,
       carryItems,
       catalogPacks,
@@ -1212,8 +1491,9 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       exportCsv,
       importBackup,
       isSpeaking,
-      logger,
+      lockMap,
       logs,
+      logger,
       openCase,
       parentPinRecord,
       playtestNotes,
@@ -1228,9 +1508,11 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
       setSessionReminderMinutes,
       setTextSize,
       speakManual,
+      startFreshFromMismatch,
       storageWarning,
       switchProfile,
       toggleReadAloud,
+      toggleUnlockAllCases,
       toggleWatsonCoPlay,
       unlockSpeech,
       verifyParentPinCode,

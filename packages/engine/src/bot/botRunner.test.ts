@@ -1,16 +1,9 @@
-import fs from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CaseProgramV1Schema, type CaseProgramV1 } from "@dc/core";
+import { loadCase1ProgramAsync, loadPackPrograms } from "../testHelpers/loadPrograms.js";
 import { runBotPlaythrough, type BotScenario } from "./botRunner.js";
 
-function loadCase1Program(): CaseProgramV1 {
-  const filePath = path.resolve(
-    __dirname,
-    "../../../../dist/packs/cb1-airport/cb1-01-lost-boarding-pass.case.json"
-  );
-  return CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(filePath, "utf8")));
-}
+const loadCase1Program = async (): Promise<CaseProgramV1> => loadCase1ProgramAsync();
 
 describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
   const scenarios: BotScenario[] = [
@@ -22,8 +15,8 @@ describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
     { type: "use_all_hints" },
   ];
 
-  it("matches continuous execution and step-by-step JSON snapshot round-trips across all Case 1 scenarios", () => {
-    const program = loadCase1Program();
+  it("matches continuous execution and step-by-step JSON snapshot round-trips across all Case 1 scenarios", async () => {
+    const program = await loadCase1Program();
 
     for (const scenario of scenarios) {
       const direct = runBotPlaythrough(program, scenario, { snapshotRoundTripEveryStep: false });
@@ -38,8 +31,8 @@ describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
     }
   });
 
-  it("verifies unproved accusation gate does not deduct stars while wrong accusation deducts 1 star at R1", () => {
-    const program = loadCase1Program();
+  it("verifies unproved accusation gate does not deduct stars while wrong accusation deducts 1 star at R1", async () => {
+    const program = await loadCase1Program();
 
     const unproved = runBotPlaythrough(program, { type: "unproved_accuse_then_prove" });
     expect(unproved.finalState.reputationStars).toBe(3);
@@ -51,16 +44,13 @@ describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
     expect(wrongAccuse.events.some((e) => e.proofStatus === "wrong" && e.status === "wrong")).toBe(true);
   });
 
-  it("completes all 8 Casebook 1 cases deterministically with continuous vs per-step snapshot parity", () => {
-    const packDir = path.resolve(__dirname, "../../../../dist/packs/cb1-airport");
-    const caseFiles = fs
-      .readdirSync(packDir)
-      .filter((f) => f.startsWith("cb1-") && f.endsWith(".case.json"))
-      .sort();
+  it("completes all 8 Casebook 1 cases deterministically with continuous vs per-step snapshot parity", async () => {
+    const cb1Programs = await loadPackPrograms("cb1-airport");
+    const caseFiles = [...cb1Programs.keys()].filter((f) => f.startsWith("cb1-")).sort();
     expect(caseFiles).toHaveLength(8);
 
     for (const file of caseFiles) {
-      const prog = CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(path.join(packDir, file), "utf8")));
+      const prog = CaseProgramV1Schema.parse(cb1Programs.get(file)!);
       const direct = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: false });
       const rehydrated = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: true });
 
@@ -78,14 +68,14 @@ describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
     }
 
     // Verify trap triggering across M2 components directly on CB1-02 (venn), CB1-05 (timeline), CB1-07 (suppose)
-    const load = (name: string) => CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(path.join(packDir, name), "utf8")));
+    const load = (name: string) => CaseProgramV1Schema.parse(cb1Programs.get(name)!);
     expect(runBotPlaythrough(load("cb1-02-wrong-suitcase.case.json"), { type: "trigger_trap", trapId: "F2-T1" }).events.some((e) => e.traps.includes("F2-T1"))).toBe(true);
     expect(runBotPlaythrough(load("cb1-05-late-snack-trolley.case.json"), { type: "trigger_trap", trapId: "D3-T1" }).events.some((e) => e.traps.includes("D3-T1"))).toBe(true);
     expect(runBotPlaythrough(load("cb1-07-three-witnesses.case.json"), { type: "trigger_trap", trapId: "D5-T1" }).events.some((e) => e.traps.includes("D5-T1"))).toBe(true);
   });
 
-  it("solves and triggers traps across M3 components (choose@1, link@1, probe@1, meter@1)", () => {
-    const base = loadCase1Program();
+  it("solves and triggers traps across M3 components (choose@1, link@1, probe@1, meter@1)", async () => {
+    const base = await loadCase1Program();
     const m3Program: CaseProgramV1 = {
       ...base,
       header: { ...base.header, id: "SYNTH-M3" },
@@ -205,17 +195,14 @@ describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
     expect(hintsRun.finalState.completed).toBe(true);
   });
 
-  it("completes all CB2 (6 cases), CB3 (5 cases), and CHECK-R1 (2 check cases) deterministically with M3 traps", () => {
-    const verifyStoryPack = (dirName: string, prefix: string, expectedCount: number) => {
-      const packDir = path.resolve(__dirname, `../../../../dist/packs/${dirName}`);
-      const caseFiles = fs
-        .readdirSync(packDir)
-        .filter((f) => f.startsWith(prefix) && f.endsWith(".case.json"))
-        .sort();
+  it("completes all CB2 (6 cases), CB3 (5 cases), SIDE-R1 (26 cases), and CHECK-R1 (2 x 12-task checks) deterministically", async () => {
+    const verifyStoryPack = async (dirName: string, prefix: string, expectedCount: number) => {
+      const programs = await loadPackPrograms(dirName);
+      const caseFiles = [...programs.keys()].filter((f) => f.startsWith(prefix)).sort();
       expect(caseFiles).toHaveLength(expectedCount);
 
       for (const file of caseFiles) {
-        const prog = CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(path.join(packDir, file), "utf8")));
+        const prog = CaseProgramV1Schema.parse(programs.get(file)!);
         const direct = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: false });
         const rehydrated = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: true });
 
@@ -230,35 +217,33 @@ describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
         expect(wrongRecover.finalState.completed).toBe(true);
         expect(wrongRecover.finalState.reputationStars).toBe(2);
       }
-      return packDir;
+      return programs;
     };
 
-    const cb2Dir = verifyStoryPack("cb2-school", "cb2-", 6);
-    const cb3Dir = verifyStoryPack("cb3-kitchen", "cb3-", 5);
+    const cb2Programs = await verifyStoryPack("cb2-school", "cb2-", 6);
+    const cb3Programs = await verifyStoryPack("cb3-kitchen", "cb3-", 5);
+    await verifyStoryPack("side-r1", "side-", 26);
 
-    const loadPackFile = (dir: string, file: string) =>
-      CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")));
+    const loadPackFile = (progs: Map<string, CaseProgramV1>, file: string) =>
+      CaseProgramV1Schema.parse(progs.get(file)!);
 
-    expect(runBotPlaythrough(loadPackFile(cb2Dir, "cb2-01-science-fair-volcano.case.json"), { type: "trigger_trap", trapId: "E1-T2" }).events.some((e) => e.traps.includes("E1-T2"))).toBe(true);
-    expect(runBotPlaythrough(loadPackFile(cb2Dir, "cb2-01-science-fair-volcano.case.json"), { type: "trigger_trap", trapId: "E2-T1" }).events.some((e) => e.traps.includes("E2-T1"))).toBe(true);
-    expect(runBotPlaythrough(loadPackFile(cb2Dir, "cb2-02-wilted-bean-plant.case.json"), { type: "trigger_trap", trapId: "I1-T1" }).events.some((e) => e.traps.includes("I1-T1"))).toBe(true);
-    expect(runBotPlaythrough(loadPackFile(cb2Dir, "cb2-05-lucky-quiz-pencil.case.json"), { type: "trigger_trap", trapId: "I3-T1" }).events.some((e) => e.traps.includes("I3-T1"))).toBe(true);
-    expect(runBotPlaythrough(loadPackFile(cb3Dir, "cb3-02-mystery-cookie-jar.case.json"), { type: "trigger_trap", trapId: "C3-T1" }).events.some((e) => e.traps.includes("C3-T1"))).toBe(true);
-    expect(runBotPlaythrough(loadPackFile(cb3Dir, "cb3-03-shiny-ad-juice-box.case.json"), { type: "trigger_trap", trapId: "C4-T1" }).events.some((e) => e.traps.includes("C4-T1"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb2Programs, "cb2-01-science-fair-volcano.case.json"), { type: "trigger_trap", trapId: "E1-T2" }).events.some((e) => e.traps.includes("E1-T2"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb2Programs, "cb2-01-science-fair-volcano.case.json"), { type: "trigger_trap", trapId: "E2-T1" }).events.some((e) => e.traps.includes("E2-T1"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb2Programs, "cb2-02-wilted-bean-plant.case.json"), { type: "trigger_trap", trapId: "I1-T1" }).events.some((e) => e.traps.includes("I1-T1"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb2Programs, "cb2-05-lucky-quiz-pencil.case.json"), { type: "trigger_trap", trapId: "I3-T1" }).events.some((e) => e.traps.includes("I3-T1"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb3Programs, "cb3-02-mystery-cookie-jar.case.json"), { type: "trigger_trap", trapId: "C3-T1" }).events.some((e) => e.traps.includes("C3-T1"))).toBe(true);
+    expect(runBotPlaythrough(loadPackFile(cb3Programs, "cb3-03-shiny-ad-juice-box.case.json"), { type: "trigger_trap", trapId: "C4-T1" }).events.some((e) => e.traps.includes("C4-T1"))).toBe(true);
 
-    const checkDir = path.resolve(__dirname, "../../../../dist/packs/check-r1");
-    const checkFiles = fs
-      .readdirSync(checkDir)
-      .filter((f) => f.startsWith("check-r1-") && f.endsWith(".case.json"))
-      .sort();
+    const checkPrograms = await loadPackPrograms("check-r1");
+    const checkFiles = [...checkPrograms.keys()].filter((f) => f.startsWith("check-r1-")).sort();
     expect(checkFiles).toHaveLength(2);
     for (const file of checkFiles) {
-      const prog = CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(path.join(checkDir, file), "utf8")));
+      const prog = CaseProgramV1Schema.parse(checkPrograms.get(file)!);
       const direct = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: false });
       const rehydrated = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: true });
       expect(direct.finalState.completed).toBe(true);
       expect(rehydrated.finalState).toEqual(direct.finalState);
-      expect(direct.events.length).toBeGreaterThanOrEqual(5);
+      expect(direct.events.length).toBeGreaterThanOrEqual(12);
       expect(direct.events.every((e) => e.isCheckPack === true)).toBe(true);
     }
   });

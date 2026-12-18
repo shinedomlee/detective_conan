@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PackManifest, RuntimeRegistries, VMSnapshot } from "@dc/core";
-import { buildCasebookCatalog, filterCatalogCases } from "./caseCatalog.js";
+import { buildCasebookCatalog, computeCaseLockMap, filterCatalogCases } from "./caseCatalog.js";
 
 const SAMPLE_REGISTRIES: RuntimeRegistries = {
   curriculum: {
@@ -233,5 +233,65 @@ describe("buildCasebookCatalog & filterCatalogCases", () => {
     });
     expect(view.cases[1]?.topics).toHaveLength(1);
     expect(view.cases[1]?.topics[0]?.objectives).toEqual(["Rewrite mixed statements"]);
+  });
+
+  it("enforces sequential story locks, CHECK-R1-PRE gating, and solved-case replayability", () => {
+    const mkPack = (packId: string, kind: "story" | "check" | "side", caseIds: string[]): PackManifest => ({
+      formatVersion: "0.1",
+      packId,
+      title: packId,
+      rank: "R1",
+      setting: "school",
+      ...(kind !== "story" ? { kind } : {}),
+      cases: caseIds.map((id, i) => ({
+        id,
+        order: i + 1,
+        file: `${id}.case.json`,
+        sha256: "a".repeat(64),
+      })),
+    });
+
+    const manifests = new Map<string, PackManifest>([
+      ["CB1", mkPack("CB1", "story", ["CB1-01", "CB1-02"])],
+      ["CB2", mkPack("CB2", "story", ["CB2-01"])],
+      ["CB3", mkPack("CB3", "story", ["CB3-01", "CB3-05"])],
+      ["SIDE-R1", mkPack("SIDE-R1", "side", ["SIDE-F1-SCHOOL"])],
+      ["CHECK-R1", mkPack("CHECK-R1", "check", ["CHECK-R1-PRE", "CHECK-R1-POST"])],
+    ]);
+
+    const empty = computeCaseLockMap(manifests, new Map(), false);
+    expect(empty.get("CHECK-R1-PRE")?.locked).toBe(false);
+    expect(empty.get("CB1-01")?.locked).toBe(true);
+    expect(empty.get("SIDE-F1-SCHOOL")?.locked).toBe(true);
+    expect(empty.get("CHECK-R1-POST")?.locked).toBe(true);
+
+    const afterPre = new Map<string, VMSnapshot>([
+      ["CHECK-R1-PRE", makeSnapshot({ caseId: "CHECK-R1-PRE", completed: true })],
+    ]);
+    const preDone = computeCaseLockMap(manifests, afterPre, false);
+    expect(preDone.get("CB1-01")?.locked).toBe(false);
+    expect(preDone.get("SIDE-F1-SCHOOL")?.locked).toBe(false);
+    expect(preDone.get("CB1-02")?.locked).toBe(true);
+    expect(preDone.get("CHECK-R1-POST")?.locked).toBe(true);
+
+    const withSolvedFinale = new Map<string, VMSnapshot>([
+      ["CB3-05", makeSnapshot({ caseId: "CB3-05", completed: true })],
+    ]);
+    const finaleDone = computeCaseLockMap(manifests, withSolvedFinale, false);
+    expect(finaleDone.get("CB3-05")?.locked).toBe(false);
+    expect(finaleDone.get("CHECK-R1-POST")?.locked).toBe(false);
+
+    const allOpen = computeCaseLockMap(manifests, new Map(), true);
+    expect(allOpen.get("CB1-02")?.locked).toBe(false);
+    expect(allOpen.get("CHECK-R1-POST")?.locked).toBe(false);
+
+    // P1-3: Replaying a previously solved prerequisite keeps downstream cases unlocked
+    const replayingPre = new Map<string, VMSnapshot>([
+      ["CHECK-R1-PRE", makeSnapshot({ caseId: "CHECK-R1-PRE", completed: false })],
+    ]);
+    const stillUnlocked = computeCaseLockMap(manifests, replayingPre, false, new Set(["CHECK-R1-PRE"]));
+    expect(stillUnlocked.get("CB1-01")?.locked).toBe(false);
+    expect(stillUnlocked.get("SIDE-F1-SCHOOL")?.locked).toBe(false);
+    expect(stillUnlocked.get("CB1-02")?.locked).toBe(true);
   });
 });

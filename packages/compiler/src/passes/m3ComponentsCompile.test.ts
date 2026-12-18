@@ -169,6 +169,7 @@ solution:
   - { from: c2, to: e2 }
 traps:
   "c1->e2": E2-T1
+wrongEdgeTrap: E2-T1
 hints:
   - "Rain affects grip."
   - "Match tailwind."
@@ -231,7 +232,7 @@ items:
   - text: "Drawing a red marble from 9 red and 1 blue."
     answer: likely
     acceptedStops: [possible]
-    traps: { certain: C3-T1 }
+    traps: { impossible: C3-T1, certain: C3-T1 }
 hints:
   - "There is still one blue marble."
   - "9 out of 10 is likely."
@@ -417,7 +418,11 @@ options:
   - { id: o2, text: "B" }
 answer: o1
 validSupportClues: [K1]
+traps: { o2: E1-T1 }
 wrongClueTrap: E1-T2
+hints:
+  - "Hint 1."
+  - "Hint 2."
 :::
 @on correct
 @clue K1
@@ -466,7 +471,11 @@ options:
   - { id: o1, text: "A" }
   - { id: o2, text: "B" }
 answer: o1
+traps: { o2: E1-T1 }
 wrongClueTrap: E1-T2
+hints:
+  - "Hint 1."
+  - "Hint 2."
 :::
 @on trap E1-T2
 WATSON: Cannot trigger without validSupportClues.
@@ -514,6 +523,7 @@ options:
   - { id: a, text: "First option" }
   - { id: b, text: "Second option" }
 answer: a
+traps: { b: E1-T1 }
 :::
 `;
     // Note: classroom is valid under setting: school, let's adjust setting: school below if needed; let's test CC-03 or fix setting to school:

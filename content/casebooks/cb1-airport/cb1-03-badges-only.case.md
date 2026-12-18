@@ -79,6 +79,9 @@ items:
     leftLabel: Group
     rightLabel: Rule
     traps: { "0": F3-T1 }
+hints:
+  - "Find where the group phrase stops before the rule starts."
+  - "Keep 'Only crew' and 'Some visitors' intact on the left."
 :::
 @on trap F3-T4
 WATSON: Keep "Only crew" together so you don't slip the limit word!
@@ -98,12 +101,16 @@ circles:
 items:
   - text: "Tomas (Flight crew with badge)"
     answer: badges+crew
+    traps: { badges: D2-T2, crew: D2-T2, neither: D2-T2 }
   - text: "Ali (Visitor with guest badge)"
     answer: badges
-    traps: { badges+crew: D2-T1, neither: D2-T2 }
+    traps: { badges+crew: D2-T1, crew: D2-T1, neither: D2-T2 }
   - text: "Leo (Cabin steward with crew badge)"
     answer: badges+crew
     traps: { badges: D2-T2, crew: D2-T2, neither: D2-T2 }
+hints:
+  - "Remember: all crew wear badges, but visitors can wear badges too."
+  - "Place Ali in Wears badge only, and Leo in Both circles."
 :::
 @on trap D2-T1
 WATSON: Careful! Wearing a badge does NOT automatically put someone inside Crew!

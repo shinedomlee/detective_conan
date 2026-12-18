@@ -11,7 +11,7 @@ function makeProfile(id = "chris"): Profile {
     avatar: "watson",
     rank: "R1",
     createdAt: "2026-12-14T00:00:00.000Z",
-    settings: { readAloud: true, textSize: "m", watsonCoPlay: true },
+    settings: { readAloud: true, textSize: "m", watsonCoPlay: true, unlockAllCases: false },
   };
 }
 
@@ -133,5 +133,52 @@ describe("IdbStorageAdapter & MemoryStorageAdapter", () => {
     expect((await idb.getMeta("active_profile"))?.value).toBe("chris");
     expect((await mem.getMeta("active_profile"))?.value).toBe("chris");
     expect(await idb.getMeta("missing")).toBeNull();
+  });
+
+  it("excludes parent_pin from exportAll and preserves device parent_pin on importAll in both adapters", async () => {
+    const idb = new IdbStorageAdapter({ dbName: `dc-pin-${Math.random().toString(36).slice(2)}` });
+    openAdapters.push(idb);
+    const mem = new MemoryStorageAdapter();
+
+    const devicePin = { saltHex: "abcd1234", hashHex: "a".repeat(64), updatedAt: "2026-12-18T00:00:00.000Z" };
+    const attackerPin = { saltHex: "99999999", hashHex: "f".repeat(64), updatedAt: "2026-12-18T01:00:00.000Z" };
+
+    for (const adapter of [mem, idb]) {
+      await adapter.saveProfile(makeProfile());
+      await adapter.setMeta({ key: "active_profile", value: "chris" });
+      await adapter.setMeta({ key: "parent_pin", value: devicePin });
+
+      const exported = await adapter.exportAll();
+      expect(exported.meta.some((m) => m.key === "parent_pin")).toBe(false);
+      expect(exported.meta.some((m) => m.key === "active_profile")).toBe(true);
+
+      // Backup with attacker PIN or no PIN must never overwrite/clear device's PIN
+      await adapter.importAll({
+        ...exported,
+        meta: [
+          ...exported.meta,
+          { key: "parent_pin", value: attackerPin },
+        ],
+      });
+      expect((await adapter.getMeta("parent_pin"))?.value).toEqual(devicePin);
+    }
+  });
+
+  it("returns corrupted/incompatible IDB snapshots without throwing ZodError so caller can recover", async () => {
+    const dbName = `dc-corrupt-${Math.random().toString(36).slice(2)}`;
+    const storage = new IdbStorageAdapter({ dbName });
+    openAdapters.push(storage);
+
+    const db = await (storage as unknown as { getDb: () => Promise<{ put: (s: string, v: unknown) => Promise<unknown> }> }).getDb();
+    await db.put("snapshots", {
+      profileId: "chris",
+      caseId: "CB1-01",
+      caseVersion: "9.9.9",
+      broken: true,
+    });
+
+    const rawSnap = await storage.getSnapshot("chris", "CB1-01");
+    expect(rawSnap).not.toBeNull();
+    expect((rawSnap as unknown as { broken?: boolean }).broken).toBe(true);
   });
 });

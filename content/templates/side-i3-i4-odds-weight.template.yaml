@@ -1,0 +1,122 @@
+schemaVersion: 1
+id: side-i3-i4-odds-weight
+description: "Side practice for I3 (Likely or sure) and I4 (Weigh evidence)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [I3, I4]
+  assesses: [I3.R1.a, I4.R1.a]
+  minutes: 8
+  cast: [watson, ali, mei]
+  world:
+    people:
+      ali: { shoe: white, stamp: plain_star }
+      mei: { shoe: white, stamp: "{{rareMark}}" }
+    shown: [people.shoe]
+    unknown:
+      signer: { one_of: people }
+    truth:
+      signer: mei
+  clues:
+    K1:
+      text: "The envelope carries a rare {{rareMark}} seal."
+      source: saw
+      by: watson
+      logic: "signer.stamp = '{{rareMark}}'"
+    K2:
+      text: "Seal book: Ali uses plain_star; Mei uses {{rareMark}}."
+      source: document
+      reveals: [people.stamp]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Rate odds honestly and weigh rare clues above common ones!
+
+  ## Model {beat: model}
+  @demo odds-scale item 1
+  WATSON: Watch how rare vs. common clues sit on each scale.
+
+  ## Try {beat: try}
+  @clue K1
+  ::: interact meter odds-scale
+  pattern: I3-P1
+  assesses: [I3.R1.a]
+  prompt: "Place each jar draw on the likelihood meter."
+  stops:
+    - { id: impossible, label: Impossible, value: 0 }
+    - { id: possible, label: Possible, value: 45 }
+    - { id: likely, label: Likely, value: 80 }
+    - { id: certain, label: Certain, value: 100 }
+  items:
+    - text: "Demo: flipping heads on a fair coin."
+      answer: possible
+      traps: { impossible: I3-T2, likely: I3-T1, certain: I3-T1 }
+    - text: "Pulling a red marble from 9 red and 1 blue."
+      answer: likely
+      acceptedStops: [possible]
+      traps: { impossible: I3-T2, certain: I3-T1 }
+    - text: "Pulling a gold coin from a box holding zero gold."
+      answer: impossible
+      traps: { possible: I3-T2, likely: I3-T1, certain: I3-T1 }
+  hints:
+    - "With 1 blue left inside, red cannot be 100% Certain."
+    - "Zero gold coins inside means Impossible."
+  :::
+  ::: interact meter weigh-clues
+  pattern: I4-P1
+  assesses: [I4.R1.a]
+  prompt: "Rate how strongly each clue narrows down the signer."
+  stops:
+    - { id: weak, label: Weak, value: 20 }
+    - { id: medium, label: Medium, value: 60 }
+    - { id: strong, label: Strong, value: 100 }
+  items:
+    - text: "Demo: signer walked inside this building today."
+      answer: weak
+      traps: { medium: I4-T1, strong: I4-T1 }
+    - text: "Signer wore common white shoes."
+      answer: weak
+      traps: { medium: I4-T1, strong: I4-T1 }
+    - text: "Envelope shows a unique {{rareMark}} seal."
+      answer: strong
+      traps: { weak: I4-T2, medium: I4-T2 }
+  hints:
+    - "Both Ali and Mei wear white shoes, so shoe color is Weak."
+    - "Only Mei holds the {{rareMark}} seal, so it is Strong."
+  :::
+
+  ## Prove {beat: prove}
+  @clue K2
+  ::: accuse signer
+  question: "Who stamped the {{rareMark}} seal?"
+  :::
+
+  ## Name {beat: name}
+  @card I3
+  @card I4
+
+  ## Carry {beat: carry}
+  @carry "Common clues match everyone; rare clues narrow the field."
+instances:
+  - id: SIDE-I3-I4-AIRPORT
+    params:
+      title: "Side Case: Flight Tag Odds"
+      order: 121
+      setting: airport
+      scene: crew-lounge
+      rareMark: silver_wing
+  - id: SIDE-I3-I4-KITCHEN
+    params:
+      title: "Side Case: Recipe Stamp Odds"
+      order: 122
+      setting: kitchen
+      scene: dining-table
+      rareMark: copper_spoon

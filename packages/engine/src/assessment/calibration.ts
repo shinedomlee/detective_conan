@@ -1,5 +1,6 @@
 import type { ConfidenceLevelSchema, PlayEvent } from "@dc/core";
 import type { z } from "zod";
+import { isAssessmentEvent, segmentCaseRuns } from "./eventFilters.js";
 
 type ConfidenceLevel = z.output<typeof ConfidenceLevelSchema>;
 
@@ -39,9 +40,29 @@ export function computeCalibration(
     ? events.filter((ev) => ev.profileId === options.profileId)
     : events;
 
-  const rated = scoped.filter(
-    (ev) => ev.eventKind !== "watson_coplay" && ev.confidence !== undefined
-  );
+  // Group by case+version and segment runs so retries on the same accusation step do not double-count
+  const byCase = new Map<string, PlayEvent[]>();
+  for (const ev of scoped) {
+    if (!isAssessmentEvent(ev) || ev.confidence === undefined) continue;
+    const key = ev.caseId;
+    const list = byCase.get(key) ?? [];
+    list.push(ev);
+    byCase.set(key, list);
+  }
+
+  const rated: PlayEvent[] = [];
+  for (const caseEvents of byCase.values()) {
+    const runs = segmentCaseRuns(caseEvents);
+    for (const run of runs) {
+      const seenSteps = new Set<string>();
+      for (const ev of run.events) {
+        if (!isAssessmentEvent(ev) || ev.confidence === undefined) continue;
+        if (seenSteps.has(ev.stepId)) continue;
+        seenSteps.add(ev.stepId);
+        rated.push(ev);
+      }
+    }
+  }
 
   const counts: Record<ConfidenceLevel, { total: number; correct: number }> = {
     guess: { total: 0, correct: 0 },

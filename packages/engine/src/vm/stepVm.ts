@@ -43,6 +43,7 @@ import {
   evaluateTimeline,
   evaluateVenn,
   isFairProbeTrial,
+  resolveEliminateTraps,
   resolveExpectedSurvivors,
   verifyProof,
   type ClassifyEvalResult,
@@ -281,6 +282,40 @@ function computeNextSafeReturnPc(
   return currentSafePc;
 }
 
+/**
+ * Finds the next safe forward program counter past the crashing instruction or beat (`EN-20`).
+ */
+function computeForwardSafePc(program: CaseProgramV1, currentPc: number): number {
+  const curInstr = program.program[currentPc];
+  if (curInstr && (curInstr.op === "interact" || curInstr.op === "accuse")) {
+    const afterPc = program.labels[`__after_${curInstr.id}`];
+    if (afterPc !== undefined && afterPc > currentPc) {
+      return afterPc;
+    }
+  }
+
+  const candidateLabels = Object.entries(program.labels)
+    .filter(([lbl, pc]) => pc > currentPc && !lbl.startsWith("__retry_") && !/^__branch_.*_(?:wrong|trap_)/.test(lbl))
+    .map(([, pc]) => pc)
+    .sort((a, b) => a - b);
+  if (candidateLabels.length > 0 && candidateLabels[0] !== undefined) {
+    return candidateLabels[0];
+  }
+
+  const curBeat = program.sourceMap[String(currentPc)]?.beat;
+  for (let i = currentPc + 1; i < program.program.length; i++) {
+    const beat = program.sourceMap[String(i)]?.beat;
+    const op = program.program[i]?.op;
+    if ((curBeat !== undefined && beat !== undefined && beat !== curBeat) || op === "end") {
+      return i;
+    }
+  }
+
+  const endIdx = program.program.findIndex((ins, idx) => idx > currentPc && ins.op === "end");
+  if (endIdx >= 0) return endIdx;
+  return Math.max(0, Math.min(program.program.length - 1, currentPc + 1));
+}
+
 function runUntilBlocking(
   initialState: VMSnapshot,
   program: CaseProgramV1,
@@ -439,6 +474,26 @@ function runUntilBlocking(
         break;
       }
       case "checkpoint": {
+        const cpEvent = buildPlayEvent(
+          {
+            profileId: state.profileId,
+            caseId: state.caseId,
+            caseVersion: state.caseVersion,
+            setting: program.header.setting,
+            stepId: instr.unknownId ? `${instr.kind}:${instr.unknownId}` : `checkpoint_${state.pc}`,
+            pc: state.pc,
+            assesses: [],
+            traps: [],
+            status: "correct",
+            hintsUsed: 0,
+            attempts: 1,
+            durationMs: 0,
+            eventKind: "checkpoint",
+            ...(program.header.kind === "check" ? { isCheckPack: true } : {}),
+          },
+          deps
+        );
+        effects.push({ type: "EMIT_EVENT", event: cpEvent });
         state = { ...state, pc: state.pc + 1 };
         silentCount++;
         break;
@@ -725,10 +780,16 @@ function applyWorkedItemHint(
     const cfg = CompiledChooseConfigSchema.parse(instr.config);
     const ansIdx = cfg.options.findIndex((opt) => opt.id === cfg.answer);
     if (ansIdx >= 0 && !workedSet.has(ansIdx)) {
+      const preferredClue =
+        cfg.validSupportClues?.find(
+          (cid) => state.tools.clues.includes(cid) || Boolean(cfg.evidence?.some((e) => e.id === cid))
+        ) ??
+        cfg.validSupportClues?.[0] ??
+        null;
       return {
         draft: {
           selectedOptionId: cfg.answer,
-          supportClueId: cfg.validSupportClues?.[0] ?? null,
+          supportClueId: preferredClue,
         },
         workedIndices: [...prevWorked, ansIdx],
         wrongIndices: [],
@@ -875,7 +936,8 @@ function applyWorkedItemHint(
 function handleHintRequest(
   state: VMSnapshot,
   instr: Instruction,
-  program: CaseProgramV1
+  program: CaseProgramV1,
+  deps: ResolvedDeps
 ): VMTransitionResult {
   if (instr.op !== "interact" || !state.interactionState) {
     return { state, effects: [] };
@@ -893,6 +955,28 @@ function handleHintRequest(
   if (!hintSpec) {
     return { state, effects: [] };
   }
+
+  const emitHintEvent = (isWorkedItem: boolean) =>
+    buildPlayEvent(
+      {
+        profileId: state.profileId,
+        caseId: state.caseId,
+        caseVersion: state.caseVersion,
+        setting: program.header.setting,
+        stepId: instr.id,
+        pc: state.pc,
+        assesses: instr.assesses,
+        traps: [],
+        status: "partial",
+        hintsUsed: nextHintsUsed,
+        attempts: Math.max(1, cur.attempts),
+        durationMs: 0,
+        eventKind: "hint",
+        answer: { hintLevel: nextHintsUsed, isWorkedItem },
+        ...(program.header.kind === "check" ? { isCheckPack: true } : {}),
+      },
+      deps
+    );
 
   if (hintSpec === "@worked-item") {
     const worked = applyWorkedItemHint(state, instr, program);
@@ -913,7 +997,7 @@ function handleHintRequest(
           activeHintWorkedNote: worked.workedNote,
         },
       },
-      effects: [],
+      effects: [{ type: "EMIT_EVENT", event: emitHintEvent(true) }],
     };
   }
 
@@ -928,7 +1012,10 @@ function handleHintRequest(
         activeHintWorkedNote: null,
       },
     },
-    effects: [{ type: "SPEAK", textKey: hintSpec, actor: "watson" }],
+    effects: [
+      { type: "SPEAK", textKey: hintSpec, actor: "watson" },
+      { type: "EMIT_EVENT", event: emitHintEvent(false) },
+    ],
   };
 }
 
@@ -1112,7 +1199,7 @@ function handleInteractSubmit(
     const eliminated = ansObj?.eliminated ?? draftObj?.eliminated ?? [];
     const evalRes = evaluateEliminate(cfg, program.world, eliminated);
     authoritativeStatus = evalRes.status;
-    authoritativeTraps = [];
+    authoritativeTraps = resolveEliminateTraps(cfg, program.world, eliminated, evalRes.wrongIds);
     const collectionKeys = Object.keys(program.world.collections[cfg.cards] ?? {});
     wrongIndices = evalRes.wrongIds
       .map((id) => collectionKeys.indexOf(id))
@@ -1234,9 +1321,10 @@ function handleAccuseSubmit(
     policy.watsonProofCheckBeforeAccuse &&
     proofSpec.sets.length > 0
   ) {
+    const unprovedTraps = [instr.unprovedTrap ?? "F4-T1"];
     const result: InteractionResult = {
       status: "partial",
-      traps: [],
+      traps: unprovedTraps,
       answer: draft,
       attempts: nextAttempts,
       hintsUsed,
@@ -1254,7 +1342,7 @@ function handleAccuseSubmit(
         stepId: instr.id,
         pc: state.pc,
         assesses: program.header.assesses,
-        traps: [],
+        traps: unprovedTraps,
         status: "partial",
         proofStatus: "right_unproved",
         hintsUsed,
@@ -1293,13 +1381,18 @@ function handleAccuseSubmit(
 
   const isProved = check.proofStatus === "proved";
   const finalStatus: InteractionResult["status"] = isProved ? "correct" : "wrong";
+  const accuseTraps = isProved
+    ? []
+    : check.proofStatus === "right_unproved"
+      ? [instr.unprovedTrap ?? "F4-T1"]
+      : [instr.wrongTrap ?? "D1-T1"];
   const nextStars = isProved
     ? state.reputationStars
     : Math.max(0, state.reputationStars - policy.wrongAccuseStarCost);
 
   const result: InteractionResult = {
     status: finalStatus,
-    traps: [],
+    traps: accuseTraps,
     answer: draft,
     attempts: nextAttempts,
     hintsUsed,
@@ -1318,7 +1411,7 @@ function handleAccuseSubmit(
       stepId: instr.id,
       pc: state.pc,
       assesses: program.header.assesses,
-      traps: [],
+      traps: accuseTraps,
       status: finalStatus,
       proofStatus: check.proofStatus,
       hintsUsed,
@@ -1338,7 +1431,7 @@ function handleAccuseSubmit(
     instr.outcomes,
     program.labels,
     finalStatus,
-    [],
+    accuseTraps,
     state.pc + 1
   );
 
@@ -1413,12 +1506,36 @@ export function reduceVM(
       if (!instr || instr.op !== "interact" || instr.mode !== "demo") {
         return { state, effects: [] };
       }
-      return runUntilBlocking(
+      const demoEvent = buildPlayEvent(
+        {
+          profileId: state.profileId,
+          caseId: state.caseId,
+          caseVersion: state.caseVersion,
+          setting: program.header.setting,
+          stepId: instr.id,
+          pc: state.pc,
+          assesses: instr.assesses,
+          traps: [],
+          status: "correct",
+          hintsUsed: 0,
+          attempts: 1,
+          durationMs: 0,
+          eventKind: "demo",
+          answer: { demo: true },
+          ...(program.header.kind === "check" ? { isCheckPack: true } : {}),
+        },
+        resolved
+      );
+      const next = runUntilBlocking(
         { ...state, pc: state.pc + 1 },
         program,
         resolved,
         program.sourceMap[String(state.pc)]?.beat
       );
+      return {
+        state: next.state,
+        effects: [{ type: "EMIT_EVENT", event: demoEvent }, ...next.effects],
+      };
     }
 
     case "SELECT_CHOICE": {
@@ -1429,7 +1546,31 @@ export function reduceVM(
       if (!opt) return { state, effects: [] };
       const targetPc = program.labels[opt.goto];
       if (targetPc === undefined) return { state, effects: [] };
-      return runUntilBlocking({ ...state, pc: targetPc }, program, resolved, undefined);
+      const choiceEvent = buildPlayEvent(
+        {
+          profileId: state.profileId,
+          caseId: state.caseId,
+          caseVersion: state.caseVersion,
+          setting: program.header.setting,
+          stepId: `choice_${state.pc}`,
+          pc: state.pc,
+          assesses: [],
+          traps: [],
+          status: "correct",
+          hintsUsed: 0,
+          attempts: 1,
+          durationMs: 0,
+          eventKind: "choice",
+          answer: { optionIndex: action.optionIndex, goto: opt.goto },
+          ...(program.header.kind === "check" ? { isCheckPack: true } : {}),
+        },
+        resolved
+      );
+      const next = runUntilBlocking({ ...state, pc: targetPc }, program, resolved, undefined);
+      return {
+        state: next.state,
+        effects: [{ type: "EMIT_EVENT", event: choiceEvent }, ...next.effects],
+      };
     }
 
     case "UPDATE_DRAFT": {
@@ -1451,7 +1592,7 @@ export function reduceVM(
 
     case "REQUEST_HINT": {
       if (!instr) return { state, effects: [] };
-      return handleHintRequest(state, instr, program);
+      return handleHintRequest(state, instr, program, resolved);
     }
 
     case "SUBMIT_INTERACTION": {
@@ -1526,15 +1667,40 @@ export function reduceVM(
     }
 
     case "RECOVER_TO_SAFE_PC": {
+      const forwardPc = computeForwardSafePc(program, state.pc);
+      const errEvent = buildPlayEvent(
+        {
+          profileId: state.profileId,
+          caseId: state.caseId,
+          caseVersion: state.caseVersion,
+          setting: program.header.setting,
+          stepId: instr && "id" in instr ? instr.id : `pc_${state.pc}`,
+          pc: state.pc,
+          assesses: [],
+          traps: [],
+          status: "wrong",
+          hintsUsed: 0,
+          attempts: Math.max(1, state.interactionState?.attempts ?? 1),
+          durationMs: 0,
+          eventKind: "engine_error",
+          ...(program.header.kind === "check" ? { isCheckPack: true } : {}),
+        },
+        resolved
+      );
       const reset: VMSnapshot = {
         ...state,
-        pc: state.safeReturnPc,
+        pc: forwardPc,
+        safeReturnPc: forwardPc,
         callStack: [],
         completed: false,
         interactionState: null,
         activeFeedback: null,
       };
-      return runUntilBlocking(reset, program, resolved, undefined);
+      const jumped = runUntilBlocking(reset, program, resolved, undefined);
+      return {
+        state: jumped.state,
+        effects: [{ type: "EMIT_EVENT", event: errEvent }, ...jumped.effects],
+      };
     }
   }
 }

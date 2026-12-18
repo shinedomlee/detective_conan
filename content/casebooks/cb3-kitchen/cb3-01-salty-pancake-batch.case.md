@@ -67,6 +67,7 @@ solution:
 traps:
   "c_magic->f_salt": C2-T1
   "c_magic->f_sugar": C2-T2
+wrongEdgeTrap: C2-T1
 hints:
   - "Skip 'Luck ruined the batter' — it has no supporting fact."
   - "Link 'Sweet batch' to 'Cube jar tasted sweet'."

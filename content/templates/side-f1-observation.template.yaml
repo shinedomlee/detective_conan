@@ -1,12 +1,13 @@
 schemaVersion: 1
 id: side-f1-observation
-description: "Quick practice variants for F1 (Saw it vs Heard it vs Thinks it)."
+description: "Quick practice variants for F1 (See vs think) and D1 (Rule out)."
 template: |
   ---
   id: {{id}}
   version: "1.0.0"
   title: "{{title}}"
-  casebook: CB1-SIDE
+  casebook: SIDE-R1
+  kind: side
   order: {{order}}
   rank: R1
   setting: {{setting}}
@@ -25,7 +26,7 @@ template: |
       owner: {{culprit}}
   clues:
     K1:
-      text: "Witness spotted the {{targetItem}} left nearby."
+      text: "Witness spotted the {{targetItem}} on Chair 2."
       source: saw
       by: watson
       logic: "owner.item = '{{targetItem}}'"
@@ -50,12 +51,16 @@ template: |
   items:
     - text: "He must have dropped it earlier."
       answer: thinks
+      traps: { saw: F1-T1, heard: F1-T1 }
     - text: "I saw the {{targetItem}} on the chair."
       answer: saw
-      traps: { thinks: F1-T2 }
+      traps: { heard: F1-T3, thinks: F1-T2 }
     - text: "A helper told me Ali wore red."
       answer: heard
-      traps: { saw: F1-T3 }
+      traps: { saw: F1-T3, thinks: F1-T2 }
+  hints:
+    - "Ask: did someone see it directly, hear it, or guess it?"
+    - "'Must have' signals Thinks it; 'told me' signals Heard it."
   :::
 
   ## Prove {beat: prove}
@@ -64,6 +69,9 @@ template: |
   ::: interact eliminate pick
   assesses: [D1.R1.a]
   cards: people
+  hints:
+    - "Check Clue K1 and Clue K2 on your Clue Board."
+    - "Cross out Ali because Ali did not bring the {{targetItem}}."
   :::
   ::: accuse owner
   question: "Who left the item?"
@@ -77,7 +85,7 @@ template: |
 instances:
   - id: SIDE-F1-SCHOOL
     params:
-      title: "Side Case: School Scarf"
+      title: "Side Case: School Flask"
       order: 101
       setting: school
       scene: classroom
@@ -85,7 +93,7 @@ instances:
       culprit: mei
   - id: SIDE-F1-KITCHEN
     params:
-      title: "Side Case: Kitchen Mug"
+      title: "Side Case: Kitchen Apron"
       order: 102
       setting: kitchen
       scene: home-kitchen

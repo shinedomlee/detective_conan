@@ -100,6 +100,7 @@ events:
   - id: m1
     text: "Raj boards the South shuttle at 9:30."
     position: 0
+    traps: { "1": D3-T1, "2": D3-T1 }
   - id: m2
     text: "Mei carries the model safely for polishing."
     position: 1
@@ -107,9 +108,10 @@ events:
   - id: m3
     text: "Bumble notices the empty glass stand at 10:00."
     position: 2
-    traps: { "0": D3-T1 }
+    traps: { "0": D3-T1, "1": D3-T1 }
 hints:
   - "Raj left BEFORE the polishing window, and Bumble arrived LAST."
+  - "Place Raj at 9:30, Mei at 9:45, and Bumble at 10:00."
 :::
 @on trap D3-T1
 WATSON: Check the clock times — 9:30 always comes before 9:45!
@@ -133,6 +135,7 @@ items:
     traps: { safe: D4-T1 }
 hints:
   - "Remember: P -> Q and not-Q -> not-P are safe; Q -> P is backwards!"
+  - "Camera N flashing once is only Q, so it cannot prove the model is inside."
 :::
 @on trap D4-T1
 WATSON: Someone else walking past could flash Camera N!
@@ -164,6 +167,9 @@ assesses: [D1.R1.a]
 cards: people
 prompt: "Cross out everyone ruled out by Clues K1 and K3."
 expectedSurvivors: [mei]
+hints:
+  - "Check Clue K1 (wore a badge) and Clue K3 (North wing locker)."
+  - "Cross out Ali (no badge) and Raj (stayed South)."
 :::
 @on wrong
 WATSON: Check both Badge AND North Wing rules!

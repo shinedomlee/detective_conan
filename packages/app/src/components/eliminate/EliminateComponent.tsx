@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CompiledEliminateConfigSchema, type CompiledEliminateConfig } from "@dc/core";
-import { evaluateEliminate, getVisibleEntityAttributes, resolveExpectedSurvivors } from "@dc/engine";
+import {
+  evaluateEliminate,
+  getVisibleEntityAttributes,
+  resolveEliminateTraps,
+  resolveExpectedSurvivors,
+} from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
 
 const SUSPECT_COLORS: Record<string, { coat: string; skin: string; cap: string | null }> = {
@@ -71,9 +76,10 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
   const handleSubmit = () => {
     if (!world) return;
     const evalRes = evaluateEliminate(config, world, eliminated);
+    const traps = resolveEliminateTraps(config, world, eliminated, evalRes.wrongIds);
     onSubmit({
       status: evalRes.status,
-      traps: [],
+      traps,
       answer: { eliminated },
       attempts: (context?.attempts ?? 0) + 1,
       hintsUsed: 0,

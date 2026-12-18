@@ -216,9 +216,14 @@ export function runBotPlaythrough(
           if (wantTrap && !injectedTrap) {
             for (const ev of cfg.events) {
               if (ev.locked || !ev.traps) continue;
-              const badPosStr = Object.entries(ev.traps).find(([, tag]) => tag === wantTrap)?.[0];
-              if (badPosStr !== undefined) {
-                const badPos = Number(badPosStr);
+              const match = Object.entries(ev.traps).find(([posStr, tag]) => {
+                if (tag !== wantTrap) return false;
+                const posNum = Number(posStr);
+                const other = cfg.events.find((o) => o.id !== ev.id && placements[o.id] === posNum);
+                return Boolean(other && !other.locked);
+              });
+              if (match) {
+                const badPos = Number(match[0]);
                 const other = cfg.events.find((o) => o.id !== ev.id && placements[o.id] === badPos);
                 if (other && !other.locked) {
                   placements[other.id] = placements[ev.id]!;

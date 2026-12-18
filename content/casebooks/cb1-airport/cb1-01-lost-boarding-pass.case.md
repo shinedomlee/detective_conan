@@ -11,6 +11,7 @@ assesses: [F1.R1.a, D1.R1.a]
 minutes: 12
 cast: [watson, hasty, bumble, ali, mei, raj]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why Clues K1 and K2 point only to Mei."
 
 world:
   people:
@@ -83,7 +84,7 @@ WATSON: Did she see him drop it, or is that her own idea?
 @on trap F1-T3
 WATSON: Who saw or found it directly: Captain Bumble, or someone who told her?
 @on trap F1-T2
-WATSON: Hold on — if she directly saw or heard it, that part is a fact, not a guess!
+WATSON: Hold on! Directly seeing or hearing it counts as a fact, not a guess.
 @on correct
 @clue K1
 WATSON: Only the Saw and Heard lines are facts. "The pass is for the Tokyo flight" is a big clue!
@@ -98,6 +99,9 @@ assesses: [D1.R1.a]
 cards: people
 prompt: "Cross out the passengers who are not flying to Tokyo."
 expectedSurvivors: [mei]
+hints:
+  - "Look at Clue K1 on your Clue Board first."
+  - "Ali flies to Osaka and Raj flies to Bangkok — cross both out."
 :::
 @on wrong
 WATSON: Check each passenger's flight card against Clue K1!

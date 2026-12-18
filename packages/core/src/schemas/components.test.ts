@@ -537,7 +537,28 @@ describe("Component Zod v4 schemas & JSON Schema export (PC-01)", () => {
         caseId: "CB1-01",
         caseVersion: "1.0.0",
         note: "Paused on item 3 before spotting 'must have'.",
+        anchorEventId: "evt_1",
+        eventCount: 5,
         createdAt: "2026-12-17T10:00:00.000Z",
+      }).success
+    ).toBe(true);
+    expect(
+      PackCatalogSchema.safeParse({
+        formatVersion: "0.1",
+        registriesSha256: "0".repeat(64),
+        packs: [
+          {
+            packId: "SIDE-R1",
+            title: "Side Practice",
+            rank: "R1",
+            setting: "school",
+            kind: "side",
+            manifestUrl: "packs/side-r1/pack.json",
+            baseUrl: "packs/side-r1",
+            sha256: "a".repeat(64),
+            caseCount: 4,
+          },
+        ],
       }).success
     ).toBe(true);
   });

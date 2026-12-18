@@ -1,22 +1,25 @@
-import type {
-  CurriculumRegistry,
-  PlayEvent,
-  UnitMastery,
+import {
+  getTeachingPolicy,
+  type CurriculumRegistry,
+  type MasteryCriteria,
+  type PlayEvent,
+  type TeachingPolicy,
+  type UnitMastery,
 } from "@dc/core";
+import { isAssessmentEvent, segmentCaseRuns } from "./eventFilters.js";
 
 const MS_PER_DAY = 86_400_000;
 
-export interface MasteryCriteriaOptions {
+export interface MasteryCriteriaOptions extends Partial<MasteryCriteria> {
   minCleanSolves?: number;
   minDistinctSettings?: number;
-  maxHints?: number;
-  maxRetries?: number;
   minSpanDays?: number;
 }
 
 export interface ComputeMasteryOptions {
   profileId?: string;
   reviewAfterDays?: number;
+  policy?: TeachingPolicy;
   criteria?: MasteryCriteriaOptions;
 }
 
@@ -48,10 +51,7 @@ function compareAscii(a: string, b: string): number {
 }
 
 function eventTargetsUnit(ev: PlayEvent, unitId: string): boolean {
-  return (
-    ev.assesses.some((objId) => objId.startsWith(`${unitId}.`)) ||
-    ev.traps.some((trapId) => trapId.startsWith(`${unitId}-`))
-  );
+  return ev.assesses.some((objId) => objId.startsWith(`${unitId}.`));
 }
 
 function scopeEventsToProfile(
@@ -65,72 +65,104 @@ function scopeEventsToProfile(
   return firstProfile !== undefined ? events.filter((ev) => ev.profileId === firstProfile) : events;
 }
 
-interface CaseRunSummary {
+interface EvaluatedCaseRun {
   caseKey: string;
   setting: PlayEvent["setting"];
   maxHints: number;
   provedAccusation: boolean;
   latestStepStatus: Map<string, PlayEvent["status"]>;
+  stepMaxAttempts: Map<string, number>;
   assessedUnits: Set<string>;
+  unitMaxAttempts: Map<string, number>;
+  unitStepIds: Map<string, Set<string>>;
   latestCorrectTs: number | null;
   latestCorrectIso: string | null;
 }
 
-function summarizeCaseRuns(
+function summarizeSegmentedRunsByCase(
   events: readonly PlayEvent[],
   unitIds: readonly string[]
-): Map<string, CaseRunSummary> {
-  const orderedEvents = events
-    .map((ev, idx) => {
-      const parsed = Date.parse(ev.timestamp);
-      return { ev, idx, ts: Number.isFinite(parsed) ? parsed : -Infinity };
-    })
-    .sort((a, b) => a.ts - b.ts || a.idx - b.idx);
-
-  const runs = new Map<string, CaseRunSummary>();
-  for (const { ev } of orderedEvents) {
-    const caseKey = `${ev.caseId}::${ev.caseVersion}`;
-    let run = runs.get(caseKey);
-    if (!run) {
-      run = {
-        caseKey,
-        setting: ev.setting,
-        maxHints: 0,
-        provedAccusation: false,
-        latestStepStatus: new Map(),
-        assessedUnits: new Set(),
-        latestCorrectTs: null,
-        latestCorrectIso: null,
-      };
-      runs.set(caseKey, run);
-    }
-
-    run.maxHints = Math.max(run.maxHints, ev.hintsUsed);
-    if (ev.proofStatus === "proved") {
-      run.provedAccusation = true;
-    }
-    run.latestStepStatus.set(ev.stepId, ev.status);
-
-    for (const unitId of unitIds) {
-      if (ev.assesses.some((objId) => objId.startsWith(`${unitId}.`))) {
-        run.assessedUnits.add(unitId);
-      }
-    }
-
-    if (ev.status === "correct") {
-      const ts = Date.parse(ev.timestamp);
-      if (Number.isFinite(ts) && (run.latestCorrectTs === null || ts > run.latestCorrectTs)) {
-        run.latestCorrectTs = ts;
-        run.latestCorrectIso = ev.timestamp;
-      }
-    }
+): Map<string, EvaluatedCaseRun[]> {
+  const eventsByCase = new Map<string, PlayEvent[]>();
+  for (const ev of events) {
+    const caseKey = ev.caseId;
+    const bucket = eventsByCase.get(caseKey) ?? [];
+    bucket.push(ev);
+    eventsByCase.set(caseKey, bucket);
   }
-  return runs;
+
+  const runsByCase = new Map<string, EvaluatedCaseRun[]>();
+  for (const [caseKey, caseEvents] of eventsByCase) {
+    const segmented = segmentCaseRuns(caseEvents);
+    const evaluatedRuns: EvaluatedCaseRun[] = [];
+    for (const seg of segmented) {
+      const setting = seg.events[0]?.setting ?? "airport";
+      let maxHints = 0;
+      let provedAccusation = false;
+      const latestStepStatus = new Map<string, PlayEvent["status"]>();
+      const stepMaxAttempts = new Map<string, number>();
+      const assessedUnits = new Set<string>();
+      const unitMaxAttempts = new Map<string, number>();
+      const unitStepIds = new Map<string, Set<string>>();
+      let latestCorrectTs: number | null = null;
+      let latestCorrectIso: string | null = null;
+
+      for (const ev of seg.events) {
+        if (!isAssessmentEvent(ev)) continue;
+        maxHints = Math.max(maxHints, ev.hintsUsed);
+        if (ev.proofStatus === "proved") {
+          provedAccusation = true;
+        }
+        latestStepStatus.set(ev.stepId, ev.status);
+        stepMaxAttempts.set(
+          ev.stepId,
+          Math.max(stepMaxAttempts.get(ev.stepId) ?? 0, ev.attempts)
+        );
+
+        for (const unitId of unitIds) {
+          if (ev.assesses.some((objId) => objId.startsWith(`${unitId}.`))) {
+            assessedUnits.add(unitId);
+            unitMaxAttempts.set(
+              unitId,
+              Math.max(unitMaxAttempts.get(unitId) ?? 0, ev.attempts)
+            );
+            const stepSet = unitStepIds.get(unitId) ?? new Set<string>();
+            stepSet.add(ev.stepId);
+            unitStepIds.set(unitId, stepSet);
+          }
+        }
+
+        if (ev.status === "correct") {
+          const ts = Date.parse(ev.timestamp);
+          if (Number.isFinite(ts) && (latestCorrectTs === null || ts > latestCorrectTs)) {
+            latestCorrectTs = ts;
+            latestCorrectIso = ev.timestamp;
+          }
+        }
+      }
+
+      evaluatedRuns.push({
+        caseKey,
+        setting,
+        maxHints,
+        provedAccusation,
+        latestStepStatus,
+        stepMaxAttempts,
+        assessedUnits,
+        unitMaxAttempts,
+        unitStepIds,
+        latestCorrectTs,
+        latestCorrectIso,
+      });
+    }
+    runsByCase.set(caseKey, evaluatedRuns);
+  }
+  return runsByCase;
 }
 
 /**
- * Pure Mastery Engine (`TA-09`): applies the 5-part curriculum mastery rule per unit
- * (3+ hint-free solves across distinct cases, 2+ distinct settings, proved chain, 0 hints, >= 7 days span).
+ * Pure Mastery Engine (`TA-01`, `TA-09`): applies `TeachingPolicy.masteryCriteria` per unit
+ * across segmented replays (best/latest qualifying proved run per distinct case).
  */
 export function computeUnitMastery(
   events: readonly PlayEvent[],
@@ -138,19 +170,24 @@ export function computeUnitMastery(
   nowIso: string,
   options: ComputeMasteryOptions = {}
 ): Record<string, UnitMastery> {
+  const baseCriteria = (options.policy ?? getTeachingPolicy("R1")).masteryCriteria;
   const reviewAfterDays = options.reviewAfterDays ?? 21;
-  const minCleanSolves = options.criteria?.minCleanSolves ?? 3;
-  const minDistinctSettings = options.criteria?.minDistinctSettings ?? 2;
-  const maxHints = options.criteria?.maxHints ?? 0;
-  const maxRetries = options.criteria?.maxRetries ?? 1;
-  const minSpanDays = options.criteria?.minSpanDays ?? 7;
+  const minCleanSolves =
+    options.criteria?.minSolves ?? options.criteria?.minCleanSolves ?? baseCriteria.minSolves;
+  const minDistinctSettings =
+    options.criteria?.minSettings ?? options.criteria?.minDistinctSettings ?? baseCriteria.minSettings;
+  const requireProved = options.criteria?.requireProved ?? baseCriteria.requireProved;
+  const maxHints = options.criteria?.maxHints ?? baseCriteria.maxHints;
+  const maxRetries = options.criteria?.maxRetries ?? baseCriteria.maxRetries;
+  const minSpanDays =
+    options.criteria?.minSpacingDays ?? options.criteria?.minSpanDays ?? baseCriteria.minSpacingDays;
 
   const nowMs = parseIsoTimestampMs(nowIso, "computeUnitMastery");
   const scopedEvents = scopeEventsToProfile(events, options.profileId).filter(
-    (ev) => ev.eventKind !== "watson_coplay" && ev.isCheckPack !== true
+    (ev) => isAssessmentEvent(ev) && ev.isCheckPack !== true
   );
   const unitIds = Object.keys(curriculum.units);
-  const caseRuns = summarizeCaseRuns(scopedEvents, unitIds);
+  const runsByCase = summarizeSegmentedRunsByCase(scopedEvents, unitIds);
   const out: Record<string, UnitMastery> = {};
 
   for (const unitId of unitIds) {
@@ -169,38 +206,43 @@ export function computeUnitMastery(
       continue;
     }
 
-    const cleanRuns: CaseRunSummary[] = [];
-    for (const run of caseRuns.values()) {
-      if (!run.assessedUnits.has(unitId)) continue;
-      if (run.maxHints > maxHints) continue;
-      if (run.latestCorrectTs === null || run.latestCorrectIso === null) continue;
+    const cleanRuns: EvaluatedCaseRun[] = [];
+    let unprovedCleanCases = 0;
 
-      const unitRunEvents = unitEvents.filter(
-        (ev) =>
-          `${ev.caseId}::${ev.caseVersion}` === run.caseKey &&
-          ev.assesses.some((objId) => objId.startsWith(`${unitId}.`))
-      );
-      if (unitRunEvents.some((ev) => ev.attempts > 1 + maxRetries)) continue;
+    for (const caseRuns of runsByCase.values()) {
+      const cleanUnproved = caseRuns.filter((run) => {
+        if (!run.assessedUnits.has(unitId)) return false;
+        if (run.maxHints > maxHints) return false;
+        if (run.latestCorrectTs === null || run.latestCorrectIso === null) return false;
+        if ((run.unitMaxAttempts.get(unitId) ?? 0) > 1 + maxRetries) return false;
+        const stepIds = run.unitStepIds.get(unitId);
+        if (!stepIds || stepIds.size === 0) return false;
+        for (const sid of stepIds) {
+          if (run.latestStepStatus.get(sid) !== "correct") return false;
+        }
+        return true;
+      });
 
-      const unitStepStatuses: Array<PlayEvent["status"]> = [];
-      const seenStep = new Set<string>();
-      for (const ev of unitRunEvents) {
-        if (seenStep.has(ev.stepId)) continue;
-        seenStep.add(ev.stepId);
-        const finalStatus = run.latestStepStatus.get(ev.stepId);
-        if (finalStatus !== undefined) unitStepStatuses.push(finalStatus);
+      if (cleanUnproved.length === 0) continue;
+
+      const qualifying = requireProved
+        ? cleanUnproved.filter((r) => r.provedAccusation)
+        : cleanUnproved;
+
+      if (qualifying.length === 0) {
+        unprovedCleanCases += 1;
+        continue;
       }
 
-      if (
-        unitStepStatuses.length > 0 &&
-        unitStepStatuses.every((st) => st === "correct")
-      ) {
-        cleanRuns.push(run);
-      }
+      // Pick the latest qualifying run for this distinct case
+      const best = qualifying[qualifying.length - 1]!;
+      cleanRuns.push(best);
     }
 
     const distinctSettings = [...new Set(cleanRuns.map((r) => r.setting))].sort(compareAscii);
-    const hasProvedChain = cleanRuns.some((r) => r.provedAccusation);
+    const hasProvedChain =
+      !requireProved ||
+      (cleanRuns.length > 0 && (cleanRuns.length >= minCleanSolves || unprovedCleanCases === 0));
 
     const validTimestamps = cleanRuns
       .map((r) => ({ ts: r.latestCorrectTs!, iso: r.latestCorrectIso! }))
@@ -269,7 +311,7 @@ export function computeTopTraps(
   const counts = new Map<string, number>();
 
   for (const ev of scopedEvents) {
-    if (ev.eventKind === "watson_coplay" || ev.isCheckPack === true) continue;
+    if (!isAssessmentEvent(ev) || ev.isCheckPack === true) continue;
     const ts = Date.parse(ev.timestamp);
     if (!Number.isFinite(ts) || ts < minMs || ts > nowMs) continue;
     for (const trapId of ev.traps) {

@@ -59,9 +59,9 @@ describe("Pillar guides <-> curriculum.yaml ID sync", () => {
     const registry = CurriculumRegistrySchema.parse(registryRaw);
 
     assertPillarSync("Pillar1_Foundation.md", "F", ["F1", "F2", "F3", "F4"], registry);
-    assertPillarSync("Pillar2_Deduction.md", "D", ["D1", "D2", "D3", "D4", "D5", "D6"], registry);
+    assertPillarSync("Pillar2_Deduction.md", "D", ["D1", "D2", "D3", "D4", "D5", "D6", "D7"], registry);
     assertPillarSync("Pillar3_Explanation.md", "E", ["E1", "E2", "E3", "E4", "E5"], registry);
-    assertPillarSync("Pillar4_Induction.md", "I", ["I1", "I2", "I3", "I4", "I5"], registry);
+    assertPillarSync("Pillar4_Induction.md", "I", ["I1", "I2", "I3", "I4", "I5", "I6"], registry);
     assertPillarSync("Pillar5_CriticalThinking.md", "C", ["C1", "C2", "C3", "C4", "C5"], registry);
   });
 });

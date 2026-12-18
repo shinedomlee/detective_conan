@@ -1,0 +1,114 @@
+schemaVersion: 1
+id: side-c2-c3-claims-tricks
+description: "Side practice for C2 (Claims & reasons) and C3 (Spot weak tricks)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [C2, C3]
+  assesses: [C2.R1.a, C3.R1.a]
+  minutes: 8
+  cast: [watson, ali, mei, sam]
+  world:
+    people:
+      ali: { belt: green, label: "{{wrongLabel}}" }
+      sam: { belt: blue, label: "{{rightLabel}}" }
+    shown: [people.belt]
+    unknown:
+      packer: { one_of: people }
+    truth:
+      packer: sam
+  clues:
+    K1:
+      text: "The tied crate carried tag {{rightLabel}}."
+      source: saw
+      by: watson
+      logic: "packer.label = '{{rightLabel}}'"
+    K2:
+      text: "Label desk: Ali used {{wrongLabel}}; Sam used {{rightLabel}}."
+      source: document
+      reveals: [people.label]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Tie claims to real reasons and ignore bandwagon tricks!
+
+  ## Model {beat: model}
+  @demo trick-sort item 1
+  WATSON: Separate checkable facts from noisy teasing.
+
+  ## Try {beat: try}
+  @clue K1
+  ::: interact classify trick-sort
+  pattern: C3-P1
+  assesses: [C3.R1.a]
+  items:
+    - text: "Tag {{rightLabel}} matched the shipping book."
+      answer: strong
+      traps: { weak: C3-T2 }
+    - text: "Everyone at recess yelled Ali did it."
+      answer: weak
+      traps: { strong: C3-T1 }
+    - text: "Ink tally shows two crates sealed cleanly."
+      answer: strong
+      traps: { weak: C3-T2 }
+  hints:
+    - "'Everyone yelled' is bandwagon noise, not a fact."
+    - "An ink tally and matching shipping tag are Strong clues."
+  :::
+  ::: interact link reason-links
+  pattern: C2-P1
+  assesses: [C2.R1.a]
+  prompt: "Link each detective claim to the verified clue supporting it."
+  nodes:
+    - { id: c_tag, label: "Sam sealed the crate", group: left }
+    - { id: c_skip, label: "Crates stayed neat", group: left }
+    - { id: r_tag, label: "Tag {{rightLabel}} matches Sam", group: right }
+    - { id: r_tie, label: "Two knots tied flat", group: right }
+  solution:
+    - { from: c_tag, to: r_tag }
+    - { from: c_skip, to: r_tie }
+  traps:
+    "c_tag->r_tie": C2-T1
+  wrongEdgeTrap: C2-T2
+  hints:
+    - "Match Sam sealing the crate to Tag {{rightLabel}}."
+    - "Pair Crates stayed neat with Two knots tied flat."
+  :::
+
+  ## Prove {beat: prove}
+  @clue K2
+  ::: accuse packer
+  question: "Who packed the crate with tag {{rightLabel}}?"
+  :::
+
+  ## Name {beat: name}
+  @card C2
+  @card C3
+
+  ## Carry {beat: carry}
+  @carry "Ask every bold claim for the real checkable reason behind it."
+instances:
+  - id: SIDE-C2-C3-AIRPORT
+    params:
+      title: "Side Case: Cargo Tag"
+      order: 123
+      setting: airport
+      scene: baggage-claim
+      rightLabel: cargo_9
+      wrongLabel: cargo_2
+  - id: SIDE-C2-C3-SCHOOL
+    params:
+      title: "Side Case: Book Crate"
+      order: 124
+      setting: school
+      scene: classroom
+      rightLabel: shelf_8
+      wrongLabel: shelf_1

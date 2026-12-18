@@ -43,6 +43,10 @@ const CasePlayerApp: React.FC = () => {
     parentPinRecord,
     playtestNotes,
     catalogPacks,
+    allManifests,
+    allSnapshotsByCaseId,
+    allCaseOptions,
+    lockMap,
     sessionReminderDue,
     dismissSessionReminder,
     setSessionReminderMinutes,
@@ -63,11 +67,13 @@ const CasePlayerApp: React.FC = () => {
     dispatchAction,
     toggleReadAloud,
     toggleWatsonCoPlay,
+    toggleUnlockAllCases,
     setTextSize,
     selectPack,
     openCase,
     returnToWelcome,
     restartCase,
+    startFreshFromMismatch,
     addPlaytestNote,
     exportBackup,
     exportCsv,
@@ -79,6 +85,7 @@ const CasePlayerApp: React.FC = () => {
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [parentDashboardOpen, setParentDashboardOpen] = useState(false);
   const [watsonRatingsByStep, setWatsonRatingsByStep] = useState<Record<string, "clear" | "needs_work">>({});
+  const [ratingMinTsByKey, setRatingMinTsByKey] = useState<Record<string, number>>({});
 
   const checkCases = useMemo(() => {
     const hasCheck = catalogPacks.some((p) => p.kind === "check");
@@ -89,6 +96,19 @@ const CasePlayerApp: React.FC = () => {
         ]
       : [];
   }, [catalogPacks]);
+
+  const latestAutopsy = useMemo(() => {
+    if (session.status !== "ready") return null;
+    const minTs = ratingMinTsByKey[`${session.profile.id}::${session.program.header.id}`] ?? 0;
+    const filteredEvents =
+      minTs > 0
+        ? session.events.filter((ev) => {
+            const ts = Date.parse(ev.timestamp);
+            return !Number.isFinite(ts) || ts >= minTs;
+          })
+        : session.events;
+    return buildReasoningAutopsy(session.program, filteredEvents, { profileId: session.profile.id });
+  }, [ratingMinTsByKey, session]);
 
   useEffect(() => {
     if (session.status === "ready") {
@@ -139,6 +159,40 @@ const CasePlayerApp: React.FC = () => {
     );
   }
 
+  if (session.status === "version_mismatch") {
+    return (
+      <div className="app-shell" style={{ justifyContent: "center", alignItems: "center", padding: "2rem" }}>
+        <main className="comic-panel" data-testid="version-mismatch-card" style={{ padding: "1.5rem", maxWidth: "540px", background: "var(--comic-amber-soft)" }}>
+          <h1 style={{ fontSize: "1.2rem", fontWeight: 800 }}>
+            {session.reason === "corrupted_save" ? "Saved progress needs reset" : "Case script was updated"}
+          </h1>
+          <p style={{ fontWeight: 700, marginTop: "0.5rem" }}>
+            {session.reason === "corrupted_save"
+              ? `Saved data for ${session.program.header.id} could not be read safely.`
+              : `Saved progress for ${session.program.header.id} is from version ${session.savedVersion ?? "older"}, while this pack is version ${session.program.header.version}.`}
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.65rem", marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="comic-btn comic-btn--primary"
+              data-testid="version-mismatch-restart-btn"
+              onClick={() => void startFreshFromMismatch()}
+            >
+              Start Fresh on New Version
+            </button>
+            <button
+              type="button"
+              className="comic-btn comic-btn--ghost"
+              onClick={() => void returnToWelcome()}
+            >
+              Back to Casebook
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   if ((session.status === "welcome" || session.status === "ready") && parentDashboardOpen) {
     return (
       <Suspense fallback={<div className="app-shell" style={{ padding: "2rem" }}>Opening Parent Dashboard...</div>}>
@@ -150,6 +204,10 @@ const CasePlayerApp: React.FC = () => {
           carryItems={carryItems}
           playtestNotes={playtestNotes}
           checkCases={checkCases}
+          allManifests={allManifests}
+          allCaseOptions={allCaseOptions}
+          snapshotsByCaseId={allSnapshotsByCaseId}
+          lockMap={lockMap}
           onClose={() => setParentDashboardOpen(false)}
           onSwitchProfile={async (pid) => {
             await switchProfile(pid);
@@ -157,6 +215,7 @@ const CasePlayerApp: React.FC = () => {
           onCreateProfile={createProfile}
           onSetReminderMinutes={setSessionReminderMinutes}
           onToggleWatsonCoPlay={toggleWatsonCoPlay}
+          onToggleUnlockAll={toggleUnlockAllCases}
           onAddPlaytestNote={addPlaytestNote}
           onExportCsv={exportCsv}
           onLaunchCase={(caseId) => void openCase(caseId)}
@@ -178,6 +237,7 @@ const CasePlayerApp: React.FC = () => {
           catalogPacks={catalogPacks}
           registries={session.registries}
           snapshotsByCaseId={session.snapshotsByCaseId}
+          lockMap={lockMap}
           earnedCards={session.earnedCards}
           isSpeaking={isSpeaking}
           storageWarning={storageWarning}
@@ -192,7 +252,6 @@ const CasePlayerApp: React.FC = () => {
           onOpenParentDashboard={() => setPinDialogOpen(true)}
           onOpenCase={(caseId) => void openCase(caseId)}
           onExportBackup={() => void exportBackup()}
-          onImportBackup={importBackup}
         />
         <ParentPinDialog
           open={pinDialogOpen}
@@ -382,15 +441,25 @@ const CasePlayerApp: React.FC = () => {
           )}
 
           {/* Interaction & Accusation Host */}
+          {curInstr && curInstr.op === "interact" && curInstr.mode === "play" && program.header.kind !== "check" && (
+            <WatsonCoPlayCard
+              watsonCoPlay={profile.settings.watsonCoPlay !== false}
+              stepId={curInstr.id}
+              mode="cue"
+              {...(program.header.watsonPromptKey ? { promptText: resolveText(program.header.watsonPromptKey) } : {})}
+            />
+          )}
+
           {curInstr && curInstr.op === "accuse" && (() => {
             const ratingKey = `${profile.id}::${program.header.id}::${resetNonce}::${curInstr.id}`;
-            const latestEventRating = buildReasoningAutopsy(program, events, { profileId: profile.id })
-              .watsonRatings.find((w) => w.stepId === curInstr.id)?.rating;
+            const latestEventRating = latestAutopsy?.watsonRatings.find((w) => w.stepId === curInstr.id)?.rating;
             const currentRating = watsonRatingsByStep[ratingKey] ?? latestEventRating;
             return (
               <WatsonCoPlayCard
                 watsonCoPlay={profile.settings.watsonCoPlay !== false}
                 stepId={curInstr.id}
+                mode="rate"
+                {...(program.header.watsonPromptKey ? { promptText: resolveText(program.header.watsonPromptKey) } : {})}
                 {...(currentRating ? { currentRating } : {})}
                 onRate={(rating) => {
                   setWatsonRatingsByStep((prev) => ({ ...prev, [ratingKey]: rating }));
@@ -454,8 +523,12 @@ const CasePlayerApp: React.FC = () => {
               events={events}
               onContinue={() => dispatchAction({ type: "ADVANCE" })}
               onExportBackup={() => void exportBackup()}
-              onImportBackup={importBackup}
-              onRestartCase={() => void restartCase()}
+              onRestartCase={() => {
+                const key = `${profile.id}::${program.header.id}`;
+                setRatingMinTsByKey((prev) => ({ ...prev, [key]: Date.now() }));
+                setWatsonRatingsByStep({});
+                void restartCase();
+              }}
               onBackToCases={() => void returnToWelcome()}
               onOpenParentDashboard={() => setPinDialogOpen(true)}
             />
@@ -492,9 +565,14 @@ const CasePlayerApp: React.FC = () => {
         onJumpToLabel={(label) => dispatchAction({ type: "JUMP_TO_LABEL", label })}
         onReplayLastInteraction={() => dispatchAction({ type: "REPLAY_LAST_INTERACTION" })}
         onRecoverSafe={() => dispatchAction({ type: "RECOVER_TO_SAFE_PC" })}
-        onRestartCase={() => void restartCase()}
+        onRestartCase={() => {
+          const key = `${profile.id}::${program.header.id}`;
+          setRatingMinTsByKey((prev) => ({ ...prev, [key]: Date.now() }));
+          setWatsonRatingsByStep({});
+          void restartCase();
+        }}
         onExportBackup={() => void exportBackup()}
-        onImportBackup={importBackup}
+        {...(import.meta.env.DEV ? { onImportBackup: importBackup } : {})}
       />
 
       <ParentPinDialog

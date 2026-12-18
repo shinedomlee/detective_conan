@@ -4,6 +4,7 @@ export interface CompiledCaseArtifact {
   id: string;
   order: number;
   fileName: string;
+  version?: string;
   jsonText: string;
   title?: string;
   summary?: string;
@@ -59,6 +60,7 @@ export async function buildPackManifest(
       id: art.id,
       order: art.order,
       file: art.fileName,
+      ...(art.version !== undefined ? { version: art.version } : {}),
       sha256: await computeSha256Hex(encoder.encode(art.jsonText)),
       ...(art.title !== undefined ? { title: art.title } : {}),
       ...(art.summary !== undefined ? { summary: art.summary } : {}),
@@ -79,7 +81,7 @@ export async function buildPackManifest(
     ...(manifest.description !== undefined ? { description: manifest.description } : {}),
     rank: manifest.rank,
     setting: manifest.setting,
-    ...(manifest.kind === "check" ? { kind: "check" as const } : {}),
+    ...(manifest.kind && manifest.kind !== "story" ? { kind: manifest.kind } : {}),
     cases,
     ...(upcomingSorted !== undefined && upcomingSorted.length > 0 ? { upcoming: upcomingSorted } : {}),
   });

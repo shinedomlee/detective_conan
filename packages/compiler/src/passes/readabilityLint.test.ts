@@ -79,6 +79,9 @@ items:
   - text: "I saw a blue cap."
     answer: saw
     traps: { thinks: F1-T2 }
+hints:
+  - "Hint one."
+  - "Hint two."
 :::
 
 ## Prove {beat: prove}

@@ -1,5 +1,6 @@
 export * from "./assessment/proofCheck.js";
 export * from "./assessment/eventLog.js";
+export * from "./assessment/eventFilters.js";
 export * from "./assessment/mastery.js";
 export * from "./assessment/autopsy.js";
 export * from "./assessment/calibration.js";

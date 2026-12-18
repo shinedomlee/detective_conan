@@ -37,6 +37,7 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
   registries,
 }) => {
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [selectedAttemptByStep, setSelectedAttemptByStep] = useState<Record<string, number>>({});
 
   const autopsy = useMemo(
     () => buildReasoningAutopsy(program, events, profileId ? { profileId } : undefined),
@@ -68,8 +69,10 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
 
   const noop = () => {};
 
-  const renderStepReplay = (step: ReplayStepSummary) => {
+  const renderStepReplay = (step: ReplayStepSummary, attemptEvent: PlayEvent | undefined) => {
     const instr = resolveInstruction(step);
+    const replayAnswer = attemptEvent?.answer ?? step.playerAnswer;
+    const replayAttempts = attemptEvent?.attempts ?? step.attempts;
     if (!instr || (instr.op !== "interact" && instr.op !== "accuse")) {
       return (
         <div style={{ fontSize: "0.82rem", color: "var(--comic-muted)" }}>
@@ -83,7 +86,7 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
     if (!Loader) {
       return (
         <div style={{ fontSize: "0.82rem", color: "var(--comic-muted)" }}>
-          Answer: {formatAnswerPreview(step.playerAnswer)} | Expected:{" "}
+          Answer: {formatAnswerPreview(replayAnswer)} | Expected:{" "}
           {formatAnswerPreview(step.correctAnswer)}
         </div>
       );
@@ -107,16 +110,17 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
       ...(registries ? { cast: registries.cast.actors } : {}),
       wrongIndices: [],
       workedIndices: [],
-      attempts: step.attempts,
+      attempts: replayAttempts,
       announce: noop,
     };
 
     return (
       <Suspense fallback={<div style={{ padding: "0.5rem" }}>Loading review replay...</div>}>
         <Loader
+          key={`${step.stepId}::${attemptEvent?.eventId ?? "latest"}`}
           config={config as never}
           mode="review"
-          initialDraft={step.playerAnswer}
+          initialDraft={replayAnswer}
           hintLevel={0}
           context={hostContext}
           resolveText={resolveText}
@@ -227,13 +231,26 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
 
       {/* Step-by-Step Timeline */}
       <div className="comic-panel-sm" style={{ padding: "0.85rem" }} data-testid="autopsy-steps">
-        <div style={{ fontWeight: 800, fontSize: "0.92rem", marginBottom: "0.55rem" }}>
-          Step-by-Step Replay
+        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.4rem", marginBottom: "0.55rem" }}>
+          <span style={{ fontWeight: 800, fontSize: "0.92rem" }}>Step-by-Step Replay</span>
+          {(autopsy.checkpoints.length > 0 || autopsy.engineErrorCount > 0) && (
+            <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--comic-muted)" }}>
+              {autopsy.checkpoints.length > 0 ? `Checkpoints: ${autopsy.checkpoints.length}` : ""}
+              {autopsy.checkpoints.length > 0 && autopsy.engineErrorCount > 0 ? " · " : ""}
+              {autopsy.engineErrorCount > 0 ? `Recovered errors: ${autopsy.engineErrorCount}` : ""}
+            </span>
+          )}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
           {autopsy.steps.map((step, idx) => {
             const isExpanded = expandedSteps[step.stepId] ?? true;
             const watsonRating = ratingByStepId.get(step.stepId);
+            const defaultAttemptIdx = Math.max(0, step.events.length - 1);
+            const selectedIdx = Math.min(
+              defaultAttemptIdx,
+              selectedAttemptByStep[step.stepId] ?? defaultAttemptIdx
+            );
+            const selectedEv = step.events[selectedIdx];
             return (
               <div
                 key={step.stepId}
@@ -299,7 +316,39 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
                   </button>
                 </div>
 
-                {isExpanded && renderStepReplay(step)}
+                {isExpanded && step.events.length > 1 && (
+                  <div
+                    role="group"
+                    aria-label={`Select attempt for ${step.stepId}`}
+                    style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginBottom: "0.55rem" }}
+                  >
+                    {step.events.map((attemptEv, aIdx) => (
+                      <button
+                        key={attemptEv.eventId}
+                        type="button"
+                        data-testid={`autopsy-attempt-${step.stepId}-${aIdx}`}
+                        aria-pressed={selectedIdx === aIdx}
+                        className="control-btn"
+                        style={{
+                          fontSize: "0.75rem",
+                          background: selectedIdx === aIdx ? "var(--comic-cobalt)" : undefined,
+                          color: selectedIdx === aIdx ? "#FFFFFF" : undefined,
+                        }}
+                        onClick={() =>
+                          setSelectedAttemptByStep((prev) => ({
+                            ...prev,
+                            [step.stepId]: aIdx,
+                          }))
+                        }
+                      >
+                        Attempt {aIdx + 1} ({attemptEv.status}
+                        {attemptEv.traps.length > 0 ? `: ${attemptEv.traps.join(",")}` : ""})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {isExpanded && renderStepReplay(step, selectedEv)}
               </div>
             );
           })}

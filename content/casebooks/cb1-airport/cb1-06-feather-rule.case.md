@@ -92,6 +92,9 @@ assesses: [D4.R1.a]
 cards: people
 prompt: "No feathers on Ali or Raj rules out the parrot sitting there. Cross them out!"
 expectedSurvivors: [mei]
+hints:
+  - "Remember Clue K2: no feathers sat on Ali's or Raj's tray."
+  - "Cross out Ali and Raj because their trays stayed bare."
 :::
 @on wrong
 WATSON: No feathers means the parrot did not visit — cross out Ali and Raj!

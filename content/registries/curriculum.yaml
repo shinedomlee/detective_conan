@@ -29,10 +29,10 @@ units:
     traps:
       F1-T1:
         name: Inference dressed as sighting
-        defaultFeedback: "Did the witness actually see that happen, or did they work it out in their head?"
+        defaultFeedback: "Did the witness actually see that happen, or work it out?"
       F1-T2:
         name: Distrusting all inference
-        defaultFeedback: "Hold on — if the witness directly saw or heard it, that part is a fact, not a guess!"
+        defaultFeedback: "Hold on! Directly seeing or hearing something counts as a fact, not a guess."
       F1-T3:
         name: Hearsay counted as seen
         defaultFeedback: "Did this witness see it with their own eyes, or did someone else tell them?"
@@ -309,7 +309,7 @@ units:
     traps:
       D2-T1:
         name: Swapped "all A are B" backwards
-        defaultFeedback: "Watch the arrows! 'All crew wear badges' does NOT mean everyone with a badge is crew."
+        defaultFeedback: "Watch the direction! Sitting in the outer circle does not prove the inner circle."
       D2-T2:
         name: Confused "some" with "all"
         defaultFeedback: "'Some' only means at least one — it leaves room for others outside that circle."
@@ -413,6 +413,28 @@ units:
       D6-P1:
         name: Suspect-trait deduction grid
         component: grid@1
+
+  D7:
+    pillar: D
+    kidName: Chained rules
+    formalName: Hypothetical syllogism
+    opensAt: R2
+    card:
+      rule: "Link matching if-then steps in forward order to find what follows."
+      example: "If the bell rings, the door locks; if locked, use the pass."
+    objectives:
+      D7.R2.a: { rank: R2, text: "Chain two if-then rules safely without reversing arrows or skipping links" }
+    traps:
+      D7-T1:
+        name: Reversed rule chain
+        defaultFeedback: "Follow the arrow forward! Reversing an if-then chain creates a false link."
+      D7-T2:
+        name: Skipped middle link
+        defaultFeedback: "Check the middle step before jumping from first clue to final outcome."
+    patterns:
+      D7-P1:
+        name: Chained rule match
+        component: choose@1
 
   E1:
     pillar: E
@@ -633,6 +655,28 @@ units:
       I5-P1:
         name: Cause vs coincidence map
         component: link@1
+
+  I6:
+    pillar: I
+    kidName: Base rates
+    formalName: Base-rate weighting
+    opensAt: R2
+    card:
+      rule: "Check how common an item is overall before blaming a rare clue."
+      example: "If almost every coat is blue, a blue thread stays weak proof."
+    objectives:
+      I6.R2.a: { rank: R2, text: "Weigh overall group size alongside a single clue before estimating likelihood" }
+    traps:
+      I6-T1:
+        name: Ignored base rate
+        defaultFeedback: "Check how common that group is first! Big groups produce more matches."
+      I6-T2:
+        name: Overrated rare match
+        defaultFeedback: "Notice when most cases belong to the bigger group before calling it certain."
+    patterns:
+      I6-P1:
+        name: Base-rate likelihood meter
+        component: meter@1
 
   C1:
     pillar: C

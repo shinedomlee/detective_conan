@@ -20,6 +20,11 @@ export interface CaseTopicInfo {
   objectives: string[];
 }
 
+export interface CaseLockStatus {
+  locked: boolean;
+  reason?: string;
+}
+
 export interface CaseCatalogEntry {
   id: string;
   order: number;
@@ -27,6 +32,8 @@ export interface CaseCatalogEntry {
   summary: string;
   minutes: number;
   playable: boolean;
+  locked: boolean;
+  lockReason?: string;
   status: CaseProgressStatus;
   stars: number | null;
   cluesFound: number;
@@ -53,6 +60,108 @@ export interface BuildCasebookCatalogInput {
   registries: RuntimeRegistries;
   snapshots: ReadonlyMap<string, VMSnapshot>;
   earnedCards: readonly EarnedCardRecord[];
+  lockMap?: ReadonlyMap<string, CaseLockStatus>;
+}
+
+/**
+ * Enforces sequential casebook locks (`EN-13`, `TA-13`):
+ * `CHECK-R1-PRE` unlocks `CB1-01` & `SIDE-R1`; story cases unlock sequentially (`CB1 -> CB2 -> CB3`);
+ * `CB3-05` unlocks `CHECK-R1-POST`; already-solved cases stay unlocked for replay.
+ */
+export function computeCaseLockMap(
+  manifestsByPackId: ReadonlyMap<string, PackManifest>,
+  allSnapshots: ReadonlyMap<string, VMSnapshot>,
+  unlockAllCases = false,
+  historicallySolvedIds?: ReadonlySet<string>
+): Map<string, CaseLockStatus> {
+  const result = new Map<string, CaseLockStatus>();
+  const isSolved = (caseId: string): boolean =>
+    allSnapshots.get(caseId)?.completed === true || historicallySolvedIds?.has(caseId) === true;
+
+  if (unlockAllCases) {
+    for (const manifest of manifestsByPackId.values()) {
+      for (const c of manifest.cases) {
+        result.set(c.id, { locked: false });
+      }
+    }
+    return result;
+  }
+
+  const storyPacks = [...manifestsByPackId.values()]
+    .filter((m) => (m.kind ?? "story") === "story")
+    .sort((a, b) => (a.packId < b.packId ? -1 : a.packId > b.packId ? 1 : 0));
+
+  const storySequence: string[] = [];
+  for (const pack of storyPacks) {
+    const orderedCases = [...pack.cases].sort((a, b) => a.order - b.order);
+    for (const c of orderedCases) {
+      storySequence.push(c.id);
+    }
+  }
+
+  const hasPreCheck = [...manifestsByPackId.values()].some(
+    (m) => m.kind === "check" && m.cases.some((c) => c.id === "CHECK-R1-PRE")
+  );
+  const preReady = !hasPreCheck || isSolved("CHECK-R1-PRE");
+  const lastStoryId = storySequence[storySequence.length - 1];
+
+  storySequence.forEach((caseId, idx) => {
+    if (isSolved(caseId)) {
+      result.set(caseId, { locked: false });
+      return;
+    }
+    if (idx === 0) {
+      result.set(
+        caseId,
+        preReady
+          ? { locked: false }
+          : { locked: true, reason: "Complete Before Check (CHECK-R1-PRE) first" }
+      );
+      return;
+    }
+    const prevId = storySequence[idx - 1]!;
+    result.set(
+      caseId,
+      isSolved(prevId)
+        ? { locked: false }
+        : { locked: true, reason: `Solve ${prevId} first` }
+    );
+  });
+
+  for (const manifest of manifestsByPackId.values()) {
+    const kind = manifest.kind ?? "story";
+    for (const c of manifest.cases) {
+      if (result.has(c.id)) continue;
+      if (isSolved(c.id)) {
+        result.set(c.id, { locked: false });
+        continue;
+      }
+      if (kind === "side") {
+        result.set(
+          c.id,
+          preReady
+            ? { locked: false }
+            : { locked: true, reason: "Complete Before Check (CHECK-R1-PRE) first" }
+        );
+      } else if (kind === "check") {
+        if (/(?:^|-)POST$/i.test(c.id)) {
+          const postReady = !lastStoryId || isSolved(lastStoryId);
+          result.set(
+            c.id,
+            postReady
+              ? { locked: false }
+              : { locked: true, reason: `Complete ${lastStoryId} (Rank 1 finale) first` }
+          );
+        } else {
+          result.set(c.id, { locked: false });
+        }
+      } else {
+        result.set(c.id, { locked: false });
+      }
+    }
+  }
+
+  return result;
 }
 
 function resolveUnitTopics(
@@ -103,6 +212,7 @@ export function buildCasebookCatalog({
   registries,
   snapshots,
   earnedCards,
+  lockMap,
 }: BuildCasebookCatalogInput): CasebookCatalogView {
   const playableItems: CaseCatalogEntry[] = manifest.cases.map((c) => {
     const snap = snapshots.get(c.id);
@@ -111,6 +221,8 @@ export function buildCasebookCatalog({
       : snap.completed
         ? "completed"
         : "in_progress";
+    const lockInfo = lockMap?.get(c.id);
+    const locked = lockInfo?.locked ?? false;
 
     return {
       id: c.id,
@@ -119,6 +231,8 @@ export function buildCasebookCatalog({
       summary: c.summary ?? "Open this case file to investigate the clues and solve the mystery.",
       minutes: c.minutes ?? 12,
       playable: true,
+      locked,
+      ...(lockInfo?.reason !== undefined ? { lockReason: lockInfo.reason } : {}),
       status,
       stars: snap ? snap.reputationStars : null,
       cluesFound: snap ? snap.tools.clues.length : 0,
@@ -133,6 +247,8 @@ export function buildCasebookCatalog({
     summary: u.summary,
     minutes: u.minutes ?? 12,
     playable: false,
+    locked: true,
+    lockReason: `Coming Soon in ${manifest.packId}`,
     status: "coming_soon",
     stars: null,
     cluesFound: 0,
@@ -142,11 +258,12 @@ export function buildCasebookCatalog({
   const cases = [...playableItems, ...upcomingItems].sort((a, b) => a.order - b.order);
 
   const playableCases = cases.filter((c) => c.playable);
-  const inProgress = playableCases.find((c) => c.status === "in_progress");
-  const unstarted = playableCases.find((c) => c.status === "new");
-  const resumeCaseId = inProgress?.id ?? unstarted?.id ?? playableCases[0]?.id ?? null;
+  const unlockedPlayable = playableCases.filter((c) => !c.locked);
+  const inProgress = unlockedPlayable.find((c) => c.status === "in_progress");
+  const unstarted = unlockedPlayable.find((c) => c.status === "new");
+  const resumeCaseId = inProgress?.id ?? unstarted?.id ?? unlockedPlayable[0]?.id ?? null;
 
-  const completedCount = playableCases.filter((c) => c.status === "completed").length;
+  const completedCount = cases.filter((c) => c.playable && c.status === "completed").length;
   const distinctEarnedUnits = new Set(earnedCards.map((c) => c.unitId));
 
   const pillarCaseCounts = new Map<PillarId, number>();

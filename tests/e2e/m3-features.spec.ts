@@ -1,13 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { advanceDialogue, unlockAllCasesViaParentPin } from "./helpers";
 
-async function advanceDialogue(page: Page): Promise<void> {
-  const btn = page.getByTestId("dialogue-next-btn");
-  await expect(btn).toHaveAttribute("data-typing", "false");
-  await btn.click();
-}
-
-test.describe("M3 Multi-Pack Switcher, Watson Co-Play, Reasoning Autopsy & Offline PWA", () => {
-  test("switches cleanly across CB1, CB2, CB3, and CHECK-R1 casebooks on Welcome", async ({ page }) => {
+test.describe("M3 Multi-Pack Switcher, Side Practice, Watson Co-Play, Reasoning Autopsy & Offline PWA", () => {
+  test("switches cleanly across CB1, CB2, CB3, SIDE-R1, and CHECK-R1 casebooks on Welcome", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (msg) => {
@@ -26,6 +21,9 @@ test.describe("M3 Multi-Pack Switcher, Watson Co-Play, Reasoning Autopsy & Offli
     await expect(page.getByTestId("welcome-hero")).toContainText("Casebook 3 — Home Kitchen");
     await expect(page.getByTestId("case-card-CB3-05")).toBeVisible();
 
+    await page.getByTestId("pack-tab-SIDE-R1").click();
+    await expect(page.getByTestId("case-card-SIDE-F1-SCHOOL")).toBeVisible();
+
     await page.getByTestId("pack-tab-CHECK-R1").click();
     await expect(page.getByTestId("welcome-hero")).toContainText("Before & After Reasoning Check");
     await expect(page.getByTestId("case-card-CHECK-R1-PRE")).toBeVisible();
@@ -34,7 +32,7 @@ test.describe("M3 Multi-Pack Switcher, Watson Co-Play, Reasoning Autopsy & Offli
     expect(errors).toEqual([]);
   });
 
-  test("completes CB2-01 with choose@1, link@1, Watson Co-Play rating, and Reasoning Autopsy replay", async ({
+  test("completes CB2-01 with Watson Co-Play cue+rating, Autopsy replay, Calibration, PV-04 history, PV-05 weekly carry, and Side Practice launch", async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -43,7 +41,10 @@ test.describe("M3 Multi-Pack Switcher, Watson Co-Play, Reasoning Autopsy & Offli
       if (msg.type() === "error") errors.push(msg.text());
     });
 
-    await page.goto("/?case=CB2-01");
+    await page.goto("/");
+    await unlockAllCasesViaParentPin(page, "2468");
+    await page.getByTestId("pack-tab-CB2").click();
+    await page.getByTestId("play-case-CB2-01").click();
     await expect(page.getByTestId("stage-panel")).toBeVisible();
 
     // Hook dialogue (3 lines)
@@ -56,8 +57,14 @@ test.describe("M3 Multi-Pack Switcher, Watson Co-Play, Reasoning Autopsy & Offli
     await page.getByRole("button", { name: "Got it — my turn" }).click();
     await advanceDialogue(page);
 
-    // Interact 1: choose@1 (volcano-rule)
+    // Interact 1: choose@1 (volcano-rule) — Watson Co-Play shows cue on play step (PV-07)
     await expect(page.getByTestId("choose-board")).toBeVisible();
+    await expect(page.getByTestId("watson-coplay-cue")).toBeVisible();
+    // Deliberately submit wrong rule once to trigger E1-T1 for Side Practice recommendation
+    await page.getByTestId("choose-option-rule_ribbon").click();
+    await page.getByTestId("choose-clue-K1").click();
+    await page.getByTestId("choose-submit").click();
+    await advanceDialogue(page);
     await page.getByTestId("choose-option-rule_mix").click();
     await page.getByTestId("choose-clue-K1").click();
     await page.getByTestId("choose-submit").click();
@@ -70,7 +77,7 @@ test.describe("M3 Multi-Pack Switcher, Watson Co-Play, Reasoning Autopsy & Offli
     await page.getByTestId("link-submit").click();
     await advanceDialogue(page);
 
-    // Accuse + Watson Co-Play card
+    // Accuse + Watson Co-Play rating mode
     await expect(page.getByTestId("watson-coplay-card")).toBeVisible();
     await page.getByTestId("watson-rate-clear").click();
     await expect(page.getByTestId("watson-rate-clear")).toHaveAttribute("aria-pressed", "true");
@@ -98,19 +105,32 @@ test.describe("M3 Multi-Pack Switcher, Watson Co-Play, Reasoning Autopsy & Offli
     await expect(page.getByTestId("autopsy-step-cause-links")).toBeVisible();
     await expect(page.getByTestId("autopsy-step-accuse_culprit")).toContainText("clear");
 
-    // Open Parent Dashboard -> Calibration & Check and verify 100% calibration score (not 10000%)
+    // Open Parent Dashboard -> verify Calibration, History columns (PV-04), Weekly Carry (PV-05), and launch Side Practice
     await page.getByTestId("wrap-parent-btn").click();
     await page.getByTestId("wrap-open-parent-dashboard-btn").click();
     await page.getByTestId("parent-pin-input").fill("2468");
-    await page.getByTestId("parent-pin-confirm-input").fill("2468");
     await page.getByTestId("pin-submit-btn").click();
+    await expect(page.getByTestId("parent-dashboard")).toBeVisible();
+
     await page.getByTestId("parent-tab-check").click();
     await expect(page.getByTestId("calibration-panel")).toContainText("Calibration score: 95%");
+
+    await page.getByTestId("parent-tab-history").click();
+    const historyTable = page.getByTestId("parent-panel-history").locator("table");
+    await expect(historyTable.locator("thead")).toContainText("Date");
+    await expect(historyTable.locator("thead")).toContainText("Proof");
+    await expect(historyTable.locator("thead")).toContainText("Time");
+    await expect(page.getByTestId("carry-show-all-toggle")).toBeVisible();
+
+    await page.getByTestId("parent-tab-traps").click();
+    await expect(page.getByTestId("launch-side-E1")).toBeEnabled();
+    await page.getByTestId("launch-side-E1").click();
+    await expect(page.getByTestId("stage-panel")).toBeVisible();
 
     expect(errors).toEqual([]);
   });
 
-  test("reloads Welcome and opens a case completely offline via PWA Service Worker precache", async ({
+  test("reloads Welcome and opens an unlocked check case completely offline via PWA Service Worker precache", async ({
     page,
     context,
   }) => {
@@ -138,10 +158,10 @@ test.describe("M3 Multi-Pack Switcher, Watson Co-Play, Reasoning Autopsy & Offli
       await page.reload();
       await expect(page.getByTestId("welcome-hero")).toBeVisible();
 
-      await page.getByTestId("pack-tab-CB2").click();
-      await page.getByTestId("play-case-CB2-01").click();
-      await expect(page.getByTestId("stage-panel")).toBeVisible();
-      await expect(page.getByTestId("dialogue-next-btn")).toBeVisible();
+      await page.getByTestId("pack-tab-CHECK-R1").click();
+      await page.getByTestId("play-case-CHECK-R1-PRE").click();
+      await expect(page.getByRole("heading", { name: "Baseline Check (Form A)" })).toBeVisible();
+      await expect(page.getByTestId("classify-play-board")).toBeVisible();
     } finally {
       await context.setOffline(false);
     }

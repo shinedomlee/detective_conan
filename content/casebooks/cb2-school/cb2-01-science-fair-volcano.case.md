@@ -11,6 +11,7 @@ assesses: [E1.R1.a, E2.R1.a]
 minutes: 12
 cast: [watson, hasty, prof_lim, ali, mei, sam]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why blue ribbons failed on North and South tables before picking Sam."
 
 world:
   people:
@@ -97,6 +98,7 @@ solution:
 traps:
   "bell->foam": E2-T1
   "bell->spill": E2-T2
+wrongEdgeTrap: E2-T1
 hints:
   - "A bell in the hallway cannot tip a beaker."
   - "Connect Cart bumped East bench to Beaker tipped on table."

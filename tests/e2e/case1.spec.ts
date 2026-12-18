@@ -1,10 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-
-async function advanceDialogue(page: Page): Promise<void> {
-  const btn = page.getByTestId("dialogue-next-btn");
-  await expect(btn).toHaveAttribute("data-typing", "false");
-  await btn.click();
-}
+import { advanceDialogue, completeCheckR1Pre, ensureParentPinAndOpen, unlockAllCasesViaParentPin } from "./helpers";
 
 async function dragCardToZone(page: Page, card: Locator, zone: Locator): Promise<void> {
   await zone.scrollIntoViewIfNeeded();
@@ -27,7 +22,7 @@ async function dragCardToZone(page: Page, card: Locator, zone: Locator): Promise
 }
 
 test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
-  test("displays casebook catalog with logic topics, multi-open curriculum breakdowns, pillar filters, and in-progress resume", async ({
+  test("displays casebook catalog with sequential lock enforcement, logic topics, multi-open curriculum breakdowns, pillar filters, and in-progress resume", async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -36,8 +31,20 @@ test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
       if (msg.type() === "error") errors.push(msg.text());
     });
 
+    // Fresh profile: before-check CTA visible, CB1-01 locked, no kid-facing Import button
     await page.goto("/");
     await expect(page.getByTestId("welcome-hero")).toContainText("Casebook 1 — Skyport Airport");
+    await expect(page.getByTestId("before-check-cta-banner")).toBeVisible();
+    await expect(page.getByTestId("locked-case-CB1-01")).toBeVisible();
+    await expect(page.getByTestId("import-backup-trigger")).toHaveCount(0);
+
+    // Direct URL navigation to locked case without ?debug=1 stays on Welcome
+    await page.goto("/?case=CB1-01");
+    await expect(page.getByTestId("welcome-hero")).toBeVisible();
+
+    // Parent unlocks all cases to inspect full CB1 catalog and resume flow
+    await unlockAllCasesViaParentPin(page);
+    await expect(page.getByTestId("before-check-cta-banner")).toHaveCount(0);
 
     // Verify Read-Aloud & S/M/L text scaling directly on the Welcome page
     await page.getByTestId("tts-toggle").click();
@@ -53,7 +60,7 @@ test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
     expect(largeSize).toBeGreaterThan(smallSize);
     await page.getByTestId("size-m").click();
 
-    // All 8 Casebook 1 cases rendered and playable
+    // All 8 Casebook 1 cases rendered and playable when unlocked
     await expect(page.locator("[data-testid^='case-card-']")).toHaveCount(8);
     await expect(page.getByTestId("welcome-hero")).toContainText("8 / 8 cases ready");
     await expect(page.getByTestId("play-case-CB1-01")).toHaveText("Play Case");
@@ -104,7 +111,7 @@ test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
     expect(errors).toEqual([]);
   });
 
-  test("plays full Case 1 with settings, traps, hints, reload recovery, star cost, unproved gate, backup export/import, Parent Peek, and Debug Overlay", async ({
+  test("plays full Case 1 with traps, 3-step hints, reload recovery, star cost, unproved gate, PIN-gated backup restore, Parent Peek, and Autopsy attempt switcher", async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -114,6 +121,7 @@ test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
     });
 
     await page.goto("/");
+    await unlockAllCasesViaParentPin(page);
     await page.getByTestId("play-case-CB1-01").click();
     await expect(page.getByRole("heading", { name: "The Lost Boarding Pass" })).toBeVisible();
 
@@ -203,7 +211,11 @@ test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
     await expect(page.getByTestId("clue-count-badge")).toHaveText("2");
     await expect(page.getByTestId("eliminate-board")).toBeVisible();
 
-    // Test @worked-item level-3 hint on eliminate@1 (PC-04) — locks first wrong suspect (Ali)
+    // Test 3-step hint ladder (TA-02) on eliminate@1: 2 text hints then level-3 worked example locks Ali
+    await page.getByTestId("hint-btn").click();
+    await expect(page.getByTestId("host-feedback-banner")).toContainText("Watson Hint 1");
+    await page.getByTestId("hint-btn").click();
+    await expect(page.getByTestId("host-feedback-banner")).toContainText("Watson Hint 2");
     await page.getByTestId("hint-btn").click();
     await expect(page.getByTestId("suspect-locked-ali")).toBeVisible();
     await page.getByTestId("suspect-card-raj").click();
@@ -213,11 +225,11 @@ test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
     await advanceDialogue(page);
     await expect(page.getByTestId("accuse-board")).toBeVisible();
 
-    // Wrong accusation (Ali) deducts 1 star at R1 (TA-08: 3 -> 2 stars)
+    // Wrong accusation (Ali) deducts 1 star at R1 (TA-08: 3 -> 2 stars) and shows D1-T2 trap feedback
     await page.getByTestId("accuse-answer-ali").click();
     await page.getByTestId("accuse-clue-K1").click();
     await page.getByTestId("accuse-submit-btn").click();
-    await expect(page.getByTestId("dialogue-text")).toContainText("which flight");
+    await expect(page.getByTestId("dialogue-text")).toContainText("Check that passenger's card");
     await expect(page.getByTestId("stars-display")).toHaveAttribute(
       "aria-label",
       "2 of 3 reputation stars"
@@ -249,8 +261,9 @@ test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
     await expect(page.getByTestId("carry-prompt-card")).toBeVisible();
     await page.getByTestId("wrap-continue-btn").click();
 
-    // End view: Export Backup JSON, Reset Case, then Import Backup JSON (EN-17)
+    // End view: verify no Import button on WrapUp (EN-17 / PV-01), Export Save JSON, Restart Case, Debug Overlay check
     await expect(page.getByRole("heading", { name: "Case CB1-01 Complete!" })).toBeVisible();
+    await expect(page.getByTestId("import-backup-trigger")).toHaveCount(0);
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Export Save JSON" }).click(),
@@ -261,17 +274,34 @@ test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
     await page.getByTestId("restart-case-btn").click();
     await expect(page.getByTestId("dialogue-next-btn")).toBeVisible();
 
-    // Trigger Debug Overlay via 5 taps (EN-19) -> Import JSON backup to restore completed state
+    // Trigger Debug Overlay via 5 taps (EN-19) -> verify production preview exposes no Import Save JSON there
     const verBtn = page.getByTestId("version-badge");
     for (let i = 0; i < 5; i++) {
       await verBtn.click();
     }
     await expect(page.getByTestId("debug-overlay")).toBeVisible();
-    await page.getByLabel("Import save JSON in debug overlay").setInputFiles(backupPath!);
-    await expect(page.getByRole("heading", { name: "Case CB1-01 Complete!" })).toBeVisible();
+    await expect(page.getByTestId("debug-overlay").getByTestId("import-backup-trigger")).toHaveCount(0);
     await page.getByTestId("debug-overlay").getByRole("button", { name: "Close" }).click();
 
-    // Parent Peek telemetry check
+    // Return to Welcome -> open PIN-protected Parent Dashboard -> Settings -> Import Backup with confirmation
+    await page.getByTestId("back-to-cases-btn").click();
+    await expect(page.getByTestId("import-backup-trigger")).toHaveCount(0);
+    await ensureParentPinAndOpen(page);
+    await page.getByTestId("parent-tab-settings").click();
+    await page.getByLabel("Import save JSON from Parent Dashboard").setInputFiles(backupPath!);
+    await expect(page.getByTestId("import-confirm-box")).toContainText("Your Parent PIN on this device will be kept.");
+    await page.getByTestId("import-confirm-btn").click();
+    await expect(page.getByTestId("import-status-msg")).toContainText(
+      "Save file restored cleanly! Existing Parent PIN preserved."
+    );
+    await page.getByTestId("parent-close-btn").click();
+
+    // Verify restored Solved status on Welcome -> open CB1-01 -> Parent Peek telemetry check (accurate latest-run hints = 4)
+    await expect(page.getByTestId("case-card-CB1-01")).toContainText("Solved (2/3 stars)");
+    await expect(page.getByTestId("play-case-CB1-01")).toHaveText("Review / Replay");
+    await page.getByTestId("play-case-CB1-01").click();
+    await expect(page.getByRole("heading", { name: "Case CB1-01 Complete!" })).toBeVisible();
+
     await page.getByTestId("wrap-parent-btn").click();
     const parentPanel = page.getByTestId("parent-peek-panel");
     await expect(parentPanel).toContainText("F1.R1.a");
@@ -280,24 +310,55 @@ test.describe("Casebook Welcome Page & Case 1 Vertical Slice (CB1-01)", () => {
     await expect(parentPanel).toContainText("F1-T3");
     await expect(parentPanel).toContainText("F1-T1");
     await expect(parentPanel).toContainText("2 / 3 stars");
+    await expect(parentPanel).toContainText(/Hints used\s*4/);
 
-    // Navigate back to Welcome Casebook page and verify Solved status + Welcome backup export/import
-    await page.getByTestId("wrap-player-btn").click();
+    // Verify Reasoning Autopsy multi-attempt switcher on bumble-statement & accuse_owner steps
+    await page.getByTestId("wrap-autopsy-btn").click();
+    await expect(page.getByTestId("autopsy-panel")).toBeVisible();
+    await expect(page.getByTestId("autopsy-attempt-bumble-statement-0")).toContainText("Attempt 1 (wrong");
+    await page.getByTestId("autopsy-attempt-bumble-statement-0").click();
+    await expect(page.getByTestId("autopsy-attempt-bumble-statement-0")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("autopsy-step-bumble-statement")).toContainText("Correct: Heard it");
+
+    expect(errors).toEqual([]);
+  });
+
+  test("completes CHECK-R1-PRE on a fresh profile to unlock CB1-01 and SIDE-R1 while keeping CB1-02 and CHECK-R1-POST locked", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.goto("/");
+    await expect(page.getByTestId("before-check-cta-banner")).toBeVisible();
+    await expect(page.getByTestId("locked-case-CB1-01")).toBeVisible();
+
+    await page.getByTestId("start-before-check-btn").click();
+    await completeCheckR1Pre(page);
+
     await page.getByTestId("wrap-back-cases-btn").click();
-    await expect(page.getByTestId("case-card-CB1-01")).toContainText("Solved (2/3 stars)");
-    await expect(page.getByTestId("play-case-CB1-01")).toHaveText("Review / Replay");
+    await expect(page.getByTestId("before-check-cta-banner")).toHaveCount(0);
+    await page.getByTestId("pack-tab-CB1").click();
+    await expect(page.getByTestId("play-case-CB1-01")).toBeVisible();
+    await expect(page.getByTestId("locked-case-CB1-02")).toBeVisible();
 
-    const [welcomeDownload] = await Promise.all([
-      page.waitForEvent("download"),
-      page.getByLabel("Save backup").getByRole("button", { name: "Export Save JSON" }).click(),
-    ]);
-    const welcomeBackupPath = await welcomeDownload.path();
-    expect(welcomeBackupPath).toBeTruthy();
+    // SIDE-R1 cases unlock right after CHECK-R1-PRE
+    await page.getByTestId("pack-tab-SIDE-R1").click();
+    await expect(page.getByTestId("play-case-SIDE-F1-SCHOOL")).toBeVisible();
 
-    await page.getByLabel("Import save JSON on welcome page").setInputFiles(welcomeBackupPath!);
-    await expect(page.getByLabel("Save backup").getByRole("status")).toContainText(
-      "Save file restored cleanly!"
-    );
+    // CHECK-R1-POST remains locked until CB3-05 is solved
+    await page.getByTestId("pack-tab-CHECK-R1").click();
+    await expect(page.getByTestId("locked-case-CHECK-R1-POST")).toBeVisible();
+
+    // P1-3: Restarting CHECK-R1-PRE must keep CB1-01 & SIDE-R1 unlocked monotonically
+    await page.getByTestId("play-case-CHECK-R1-PRE").click();
+    await page.getByTestId("restart-case-btn").click();
+    await page.getByTestId("back-to-cases-btn").click();
+    await page.getByTestId("pack-tab-CB1").click();
+    await expect(page.getByTestId("play-case-CB1-01")).toBeVisible();
 
     expect(errors).toEqual([]);
   });

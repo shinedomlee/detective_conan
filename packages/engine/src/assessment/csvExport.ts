@@ -1,4 +1,9 @@
 import type { CurriculumRegistry, PlayEvent } from "@dc/core";
+import {
+  compareEventsChronological,
+  isAssessmentEvent,
+  segmentCaseRuns,
+} from "./eventFilters.js";
 
 const CSV_FORMULA_TRIGGER = /^[=+\-@\t\r]/;
 const CSV_LEADING_WS_FORMULA = /^[\s\r\n]+[=+\-@]/;
@@ -13,14 +18,6 @@ export function escapeCsvCell(value: string): string {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;
-}
-
-function compareEventsChronological(a: { ev: PlayEvent; idx: number }, b: { ev: PlayEvent; idx: number }): number {
-  const ta = Date.parse(a.ev.timestamp);
-  const tb = Date.parse(b.ev.timestamp);
-  const va = Number.isFinite(ta) ? ta : -Infinity;
-  const vb = Number.isFinite(tb) ? tb : -Infinity;
-  return va - vb || a.idx - b.idx;
 }
 
 function extractUnitIds(ev: PlayEvent, curriculum?: CurriculumRegistry): string[] {
@@ -116,6 +113,8 @@ export interface BeforeAfterUnitComparison {
 }
 
 export interface BeforeAfterReport {
+  valid: boolean;
+  invalidReason?: string;
   hasPre: boolean;
   hasPost: boolean;
   taughtAvgDelta: number | null;
@@ -126,6 +125,7 @@ export interface BeforeAfterReport {
 
 interface CheckRunGroup {
   key: string;
+  firstTs: number;
   latestTs: number;
   events: PlayEvent[];
 }
@@ -200,6 +200,7 @@ function segmentCheckSessions(
     ) {
       current = {
         key: `session-${sessions.length + 1}`,
+        firstTs: ts,
         latestTs: ts,
         events: [],
       };
@@ -208,6 +209,7 @@ function segmentCheckSessions(
       sessionUnits = new Set();
     }
 
+    current.firstTs = Math.min(current.firstTs, ts);
     current.latestTs = Math.max(current.latestTs, ts);
     current.events.push(ev);
     stepLastAttempts.set(stepKey, Math.max(stepLastAttempts.get(stepKey) ?? 0, ev.attempts));
@@ -220,7 +222,7 @@ function segmentCheckSessions(
 }
 
 /**
- * Compares taught vs. untaught unit accuracy between baseline (pre) and post Check Pack runs (`TA-13`).
+ * Compares taught vs. untaught unit accuracy between baseline (PRE) and post (POST) Check Packs (`TA-13`).
  */
 export function computeBeforeAfterComparison(
   events: readonly PlayEvent[],
@@ -236,31 +238,72 @@ export function computeBeforeAfterComparison(
     .map((x) => x.ev);
 
   const checkEvents = ordered.filter(
-    (ev) => ev.isCheckPack === true && ev.eventKind !== "watson_coplay"
+    (ev) => ev.isCheckPack === true && isAssessmentEvent(ev)
   );
   const storyEvents = ordered.filter(
-    (ev) => ev.isCheckPack !== true && ev.eventKind !== "watson_coplay"
+    (ev) => ev.isCheckPack !== true && isAssessmentEvent(ev)
   );
 
-  const groups = segmentCheckSessions(checkEvents, storyEvents);
-
-  if (groups.length === 0) {
+  if (checkEvents.length === 0) {
     return {
+      valid: true,
       hasPre: false,
       hasPost: false,
       taughtAvgDelta: null,
       untaughtAvgDelta: null,
       units: [],
-      summary: "Complete a Before & After Reasoning Check to compare progress.",
+      summary: "Complete Before Check (CHECK-R1-PRE) before Casebook 1 to measure progress.",
     };
   }
 
-  const preGroup = groups[0]!;
-  const postGroup = groups.length >= 2 ? groups[groups.length - 1]! : null;
-  const preMap = summarizeCheckAccuracyByUnit(preGroup.events);
+  const isPreCase = (caseId: string) => /(?:^|-)PRE$/i.test(caseId);
+  const isPostCase = (caseId: string) => /(?:^|-)POST$/i.test(caseId);
+  const hasExplicitPreOrPost = checkEvents.some((ev) => isPreCase(ev.caseId) || isPostCase(ev.caseId));
+
+  let preGroup: CheckRunGroup | null = null;
+  let postGroup: CheckRunGroup | null = null;
+
+  if (hasExplicitPreOrPost) {
+    const preRuns = segmentCaseRuns(checkEvents.filter((ev) => isPreCase(ev.caseId)));
+    const postRuns = segmentCaseRuns(checkEvents.filter((ev) => isPostCase(ev.caseId)));
+    const firstPre = preRuns[0];
+    if (firstPre) {
+      preGroup = { key: "PRE", firstTs: firstPre.firstTs, latestTs: firstPre.latestTs, events: firstPre.events };
+    }
+    const lastPost = postRuns[postRuns.length - 1];
+    if (lastPost) {
+      postGroup = { key: "POST", firstTs: lastPost.firstTs, latestTs: lastPost.latestTs, events: lastPost.events };
+    }
+  } else {
+    const groups = segmentCheckSessions(checkEvents, storyEvents);
+    preGroup = groups[0] ?? null;
+    postGroup = groups.length >= 2 ? groups[groups.length - 1]! : null;
+  }
+
+  let valid = true;
+  let invalidReason: string | undefined;
+
+  if (!preGroup && postGroup) {
+    valid = false;
+    invalidReason = "After Check was taken before any Before Check baseline.";
+  } else if (preGroup && postGroup && postGroup.firstTs < preGroup.firstTs) {
+    valid = false;
+    invalidReason = "After Check was recorded earlier than Before Check.";
+  } else if (
+    preGroup &&
+    storyEvents.some((ev) => {
+      const ts = Date.parse(ev.timestamp);
+      return Number.isFinite(ts) && ts < preGroup.firstTs;
+    })
+  ) {
+    valid = false;
+    invalidReason = "Story or side cases were played before completing the Before Check baseline.";
+  }
+
+  const preMap = preGroup ? summarizeCheckAccuracyByUnit(preGroup.events) : new Map();
   const postMap = postGroup ? summarizeCheckAccuracyByUnit(postGroup.events) : new Map();
 
-  const cutoffTs = postGroup ? postGroup.latestTs : preGroup.latestTs;
+  const cutoffTs = postGroup ? postGroup.latestTs : (preGroup?.latestTs ?? 0);
   const taughtUnits = new Set<string>();
   for (const ev of storyEvents) {
     const ts = Date.parse(ev.timestamp);
@@ -281,7 +324,7 @@ export function computeBeforeAfterComparison(
     const preAccuracy = pre.total > 0 ? Number((pre.correct / pre.total).toFixed(3)) : null;
     const postAccuracy = post.total > 0 ? Number((post.correct / post.total).toFixed(3)) : null;
     const delta =
-      preAccuracy !== null && postAccuracy !== null
+      valid && preAccuracy !== null && postAccuracy !== null
         ? Number((postAccuracy - preAccuracy).toFixed(3))
         : null;
     return {
@@ -299,6 +342,7 @@ export function computeBeforeAfterComparison(
   });
 
   const avgDelta = (items: BeforeAfterUnitComparison[]): number | null => {
+    if (!valid) return null;
     const deltas = items.map((i) => i.delta).filter((d): d is number => d !== null);
     if (deltas.length === 0) return null;
     const sum = deltas.reduce((acc, d) => acc + d, 0);
@@ -308,8 +352,10 @@ export function computeBeforeAfterComparison(
   const taughtAvgDelta = avgDelta(units.filter((u) => u.taught));
   const untaughtAvgDelta = avgDelta(units.filter((u) => !u.taught));
 
-  let summary = "Baseline check recorded. Re-run the Reasoning Check later to measure growth.";
-  if (postGroup) {
+  let summary = "Baseline check recorded. Finish Rank 1 and take After Check to measure growth.";
+  if (!valid && invalidReason) {
+    summary = `Comparison invalid: ${invalidReason}`;
+  } else if (postGroup) {
     if (taughtAvgDelta !== null && untaughtAvgDelta !== null) {
       summary = `Taught units changed by ${taughtAvgDelta >= 0 ? "+" : ""}${Math.round(taughtAvgDelta * 100)}% vs. untaught control ${untaughtAvgDelta >= 0 ? "+" : ""}${Math.round(untaughtAvgDelta * 100)}%.`;
     } else if (taughtAvgDelta !== null) {
@@ -320,7 +366,9 @@ export function computeBeforeAfterComparison(
   }
 
   return {
-    hasPre: true,
+    valid,
+    ...(invalidReason !== undefined ? { invalidReason } : {}),
+    hasPre: preGroup !== null,
     hasPost: postGroup !== null,
     taughtAvgDelta,
     untaughtAvgDelta,

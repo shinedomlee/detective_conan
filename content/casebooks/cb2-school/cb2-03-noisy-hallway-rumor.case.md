@@ -107,6 +107,7 @@ solution:
 traps:
   "red_paint->drift": E5-T1
   "red_paint->loop": E5-T2
+wrongEdgeTrap: E5-T2
 hints:
   - "Our probe ruled out red paint stickers."
   - "Connect Curved wing tip to Sharp turn inside."

@@ -1,0 +1,107 @@
+schemaVersion: 1
+id: side-i2-c1-sample-witness
+description: "Side practice for I2 (Pattern & sample) and C1 (Testimony check)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [I2, C1]
+  assesses: [I2.R1.a, C1.R1.a]
+  minutes: 8
+  cast: [watson, ali, mei, nina]
+  world:
+    people:
+      ali: { apron: blue, rack: "{{wrongRack}}" }
+      nina: { apron: green, rack: "{{rightRack}}" }
+    shown: [people.apron]
+    unknown:
+      checker: { one_of: people }
+    truth:
+      checker: nina
+  clues:
+    K1:
+      text: "The checked note came cleanly from {{rightRack}}."
+      source: saw
+      by: watson
+      logic: "checker.rack = '{{rightRack}}'"
+    K2:
+      text: "Duty sheet: Ali checked {{wrongRack}}; Nina checked {{rightRack}}."
+      source: document
+      reveals: [people.rack]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Trust full balanced samples and clear-view witnesses!
+
+  ## Model {beat: model}
+  WATSON: Reject skewed tiny samples and attach the full check clue.
+
+  ## Try {beat: try}
+  @clue K1
+  ::: interact choose sample-pick
+  pattern: I2-P1
+  assesses: [I2.R1.a]
+  prompt: "Pick the balanced claim backed by Clue K1."
+  options:
+    - { id: full_ok, text: "Check every shelf before counting broken mugs." }
+    - { id: skew_bad, text: "One cracked cup means every mug is cracked." }
+  answer: full_ok
+  validSupportClues: [K1]
+  traps: { skew_bad: I2-T1 }
+  wrongClueTrap: I2-T2
+  hints:
+    - "A single cracked item cannot speak for all shelves."
+    - "Pick the full-shelf check and attach Clue K1."
+  :::
+  ::: interact choose witness-pick
+  pattern: C1-P1
+  assesses: [C1.R1.a]
+  prompt: "Pick the reliable eyewitness check backed by Clue K1."
+  options:
+    - { id: clear_view, text: "Trust the direct check recorded at {{rightRack}}." }
+    - { id: echo_rumor, text: "Trust two friends who repeated a hall rumor." }
+  answer: clear_view
+  validSupportClues: [K1]
+  traps: { echo_rumor: C1-T1 }
+  wrongClueTrap: C1-T2
+  hints:
+    - "Echoed rumors without a clear view are unreliable."
+    - "Select the direct check at {{rightRack}} with Clue K1."
+  :::
+
+  ## Prove {beat: prove}
+  @clue K2
+  ::: accuse checker
+  question: "Who checked {{rightRack}} directly?"
+  :::
+
+  ## Name {beat: name}
+  @card I2
+  @card C1
+
+  ## Carry {beat: carry}
+  @carry "Check more than one corner before guessing the whole group."
+instances:
+  - id: SIDE-I2-C1-AIRPORT
+    params:
+      title: "Side Case: Cart Count"
+      order: 119
+      setting: airport
+      scene: baggage-claim
+      rightRack: bay_north
+      wrongRack: bay_south
+  - id: SIDE-I2-C1-KITCHEN
+    params:
+      title: "Side Case: Mug Check"
+      order: 120
+      setting: kitchen
+      scene: home-kitchen
+      rightRack: rack_top
+      wrongRack: rack_low

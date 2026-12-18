@@ -10,6 +10,44 @@ export interface ParentPinDialogProps {
   onClose: () => void;
 }
 
+const PIN_LOCKOUT_STORAGE_KEY = "dc_pin_lockout_v1";
+const MAX_FAILED_PIN_TRIES = 5;
+const PIN_LOCKOUT_MS = 30_000;
+
+interface PinLockState {
+  failures: number;
+  lockoutUntilMs: number;
+}
+
+function readPinLockState(): PinLockState {
+  try {
+    const raw = window.localStorage.getItem(PIN_LOCKOUT_STORAGE_KEY);
+    if (!raw) return { failures: 0, lockoutUntilMs: 0 };
+    const parsed = JSON.parse(raw) as Partial<PinLockState>;
+    const failures = typeof parsed.failures === "number" ? parsed.failures : 0;
+    const lockoutUntilMs = typeof parsed.lockoutUntilMs === "number" ? parsed.lockoutUntilMs : 0;
+    if (lockoutUntilMs > 0 && Date.now() >= lockoutUntilMs) {
+      window.localStorage.removeItem(PIN_LOCKOUT_STORAGE_KEY);
+      return { failures: 0, lockoutUntilMs: 0 };
+    }
+    return { failures, lockoutUntilMs };
+  } catch {
+    return { failures: 0, lockoutUntilMs: 0 };
+  }
+}
+
+function writePinLockState(state: PinLockState): void {
+  try {
+    if (state.failures === 0 && state.lockoutUntilMs === 0) {
+      window.localStorage.removeItem(PIN_LOCKOUT_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(PIN_LOCKOUT_STORAGE_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // ignore localStorage unavailable errors
+  }
+}
+
 export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
   open,
   hasExistingPin,
@@ -30,6 +68,14 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
   const [showPin, setShowPin] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [lockState, setLockState] = useState<PinLockState>(() => readPinLockState());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  const lockoutRemainingSec =
+    lockState.lockoutUntilMs > nowMs
+      ? Math.ceil((lockState.lockoutUntilMs - nowMs) / 1000)
+      : 0;
+  const isLockedOut = hasExistingPin && lockoutRemainingSec > 0;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -39,6 +85,8 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
       setConfirmPin("");
       setErrorMsg(null);
       setShowPin(false);
+      setLockState(readPinLockState());
+      setNowMs(Date.now());
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -47,6 +95,20 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
       dialog.close();
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !isLockedOut) return;
+    const timer = globalThis.setInterval(() => {
+      const cur = Date.now();
+      setNowMs(cur);
+      if (cur >= lockState.lockoutUntilMs) {
+        const cleared = { failures: 0, lockoutUntilMs: 0 };
+        writePinLockState(cleared);
+        setLockState(cleared);
+      }
+    }, 500);
+    return () => globalThis.clearInterval(timer);
+  }, [isLockedOut, lockState.lockoutUntilMs, open]);
 
   // Pointer-bounds light-dismiss fallback for browsers without native `closedby` (Safari)
   const pressedOutsideRef = useRef(false);
@@ -57,6 +119,7 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLockedOut) return;
     if (!isValidPinFormat(pin)) {
       setErrorMsg("Enter a 4-digit numeric PIN (e.g., 2468).");
       return;
@@ -67,9 +130,26 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
       if (hasExistingPin) {
         const ok = await onVerifyPin(pin);
         if (!ok) {
-          setErrorMsg("Incorrect 4-digit PIN. Please try again.");
+          const prev = readPinLockState();
+          const nextFailures = prev.failures + 1;
+          if (nextFailures >= MAX_FAILED_PIN_TRIES) {
+            const nextState = { failures: nextFailures, lockoutUntilMs: Date.now() + PIN_LOCKOUT_MS };
+            writePinLockState(nextState);
+            setLockState(nextState);
+            setNowMs(Date.now());
+            setErrorMsg(`Too many wrong PIN guesses. Locked for ${Math.round(PIN_LOCKOUT_MS / 1000)} seconds.`);
+          } else {
+            const nextState = { failures: nextFailures, lockoutUntilMs: 0 };
+            writePinLockState(nextState);
+            setLockState(nextState);
+            setErrorMsg(
+              `Incorrect 4-digit PIN (${MAX_FAILED_PIN_TRIES - nextFailures} attempt(s) left before cooldown).`
+            );
+          }
           return;
         }
+        writePinLockState({ failures: 0, lockoutUntilMs: 0 });
+        setLockState({ failures: 0, lockoutUntilMs: 0 });
       } else {
         if (pin !== confirmPin) {
           setErrorMsg("PIN entries do not match.");
@@ -144,7 +224,8 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
             enterKeyHint={hasExistingPin ? "done" : "next"}
             autoFocus
             required
-            aria-invalid={errorMsg !== null}
+            disabled={isLockedOut}
+            aria-invalid={errorMsg !== null || isLockedOut}
             aria-describedby={helpId}
             value={pin}
             onChange={(e) => {
@@ -183,7 +264,18 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
           </div>
         )}
 
-        {errorMsg && (
+        {isLockedOut && (
+          <div
+            role="status"
+            data-testid="pin-lockout-msg"
+            className="comic-panel-sm"
+            style={{ padding: "0.65rem", background: "var(--comic-amber-soft)", color: "var(--comic-crimson)", fontWeight: 800 }}
+          >
+            Too many failed PIN attempts. Wait {lockoutRemainingSec}s before trying again.
+          </div>
+        )}
+
+        {errorMsg && !isLockedOut && (
           <div role="status" data-testid="pin-error-msg" className="comic-panel-sm" style={{ padding: "0.65rem", background: "var(--comic-crimson-soft)", color: "var(--comic-crimson)", fontWeight: 700 }}>
             {errorMsg}
           </div>
@@ -193,7 +285,7 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
           <button type="button" className="comic-btn comic-btn--ghost" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" disabled={busy} data-testid="pin-submit-btn" className="comic-btn comic-btn--primary">
+          <button type="submit" disabled={busy || isLockedOut} data-testid="pin-submit-btn" className="comic-btn comic-btn--primary">
             {hasExistingPin ? "Unlock Dashboard" : "Save PIN & Open"}
           </button>
         </div>

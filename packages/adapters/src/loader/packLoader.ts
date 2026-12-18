@@ -52,11 +52,12 @@ function decodeUtf8(bytes: Uint8Array): string {
 }
 
 /**
- * Loads and validates a pack manifest (`pack.json`).
+ * Loads and validates a pack manifest (`pack.json`), verifying SHA-256 when provided (`NF-09`).
  */
 export async function loadPackManifest(
   manifestUrl: string,
-  fetcher: PackFetchPort = browserPackFetcher
+  fetcher: PackFetchPort = browserPackFetcher,
+  expectedSha256?: string
 ): Promise<PackManifest> {
   let bytes: Uint8Array;
   try {
@@ -64,6 +65,16 @@ export async function loadPackManifest(
   } catch (err) {
     if (err instanceof PackLoadError) throw err;
     throw new PackLoadError("NETWORK_ERROR", `Could not fetch pack manifest: ${String(err)}`);
+  }
+
+  if (expectedSha256) {
+    const actualHash = await sha256Hex(bytes);
+    if (actualHash !== expectedSha256) {
+      throw new PackLoadError(
+        "INTEGRITY_MISMATCH",
+        `SHA-256 mismatch for manifest '${manifestUrl}': expected ${expectedSha256}, got ${actualHash}`
+      );
+    }
   }
 
   let json: unknown;
@@ -203,10 +214,31 @@ export async function loadPackCatalog(
 
 export async function loadRuntimeRegistries(
   registriesUrl: string,
-  fetcher: PackFetchPort = browserPackFetcher
+  fetcher: PackFetchPort = browserPackFetcher,
+  expectedSha256?: string
 ): Promise<RuntimeRegistries> {
-  const bytes = await fetcher.fetchBytes(registriesUrl);
-  const json: unknown = JSON.parse(decodeUtf8(bytes));
+  let bytes: Uint8Array;
+  try {
+    bytes = await fetcher.fetchBytes(registriesUrl);
+  } catch (err) {
+    if (err instanceof PackLoadError) throw err;
+    throw new PackLoadError("NETWORK_ERROR", `Could not fetch registries: ${String(err)}`);
+  }
+  if (expectedSha256) {
+    const actualHash = await sha256Hex(bytes);
+    if (actualHash !== expectedSha256) {
+      throw new PackLoadError(
+        "INTEGRITY_MISMATCH",
+        `SHA-256 mismatch for registries '${registriesUrl}': expected ${expectedSha256}, got ${actualHash}`
+      );
+    }
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(decodeUtf8(bytes));
+  } catch {
+    throw new PackLoadError("INVALID_MANIFEST", "Runtime registries file is not valid JSON");
+  }
   return RuntimeRegistriesSchema.parse(json);
 }
 

@@ -11,6 +11,7 @@ assesses: [E5.R1.a, I5.R1.a, C5.R1.a]
 minutes: 14
 cast: [watson, hasty, chef_hana, prof_lim, sam, mei]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why Lucky Ladle fails and why K1 plus K2 settle Sam cleanly."
 
 world:
   people:
@@ -69,6 +70,7 @@ solution:
 traps:
   "ladle->bright": I5-T1
   "ladle->savory": E5-T1
+wrongEdgeTrap: E5-T1
 hints:
   - "Twirling a ladle does not create lemon scent!"
   - "Pair Gentle thyme infusion with Balanced herb flavor."
@@ -94,10 +96,10 @@ items:
     answer: guess
   - text: "Hasty picked Mei purely from a lucky spoon before tasting."
     answer: guess
-    traps: { sure: C5-T1 }
+    traps: { think: C5-T1, sure: C5-T1 }
   - text: "Chef Hana verified both K1 lemon-herb clues and Sam's recipe card."
     answer: sure
-    traps: { guess: C5-T2 }
+    traps: { guess: C5-T2, think: C5-T2 }
 hints:
   - "No facts checked yet means only Guess!"
   - "With zero rivals left, claim Sure!"

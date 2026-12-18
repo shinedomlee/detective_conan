@@ -1,5 +1,6 @@
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
 import type { CaseProgramV1, PlayEvent, RuntimeRegistries, VMSnapshot } from "@dc/core";
+import { isAssessmentEvent, segmentCaseRuns } from "@dc/engine";
 import { BackupControls } from "../shell/BackupControls.js";
 
 const LazyReasoningAutopsyPanel = React.lazy(() =>
@@ -19,7 +20,6 @@ export interface CaseWrapUpProps {
   events: readonly PlayEvent[];
   onContinue?: () => void;
   onExportBackup: () => void;
-  onImportBackup?: (jsonText: string) => Promise<{ ok: boolean; error?: string }>;
   onRestartCase: () => void;
   onBackToCases?: () => void;
   onOpenParentDashboard?: () => void;
@@ -36,7 +36,6 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
   events,
   onContinue,
   onExportBackup,
-  onImportBackup,
   onRestartCase,
   onBackToCases,
   onOpenParentDashboard,
@@ -47,9 +46,21 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
   const primaryUnitId = cardUnits[0];
   const unitDef = primaryUnitId ? registries.curriculum.units[primaryUnitId] : undefined;
 
-  const uniqueTraps = [...new Set(events.flatMap((e) => e.traps))];
-  const provedEvent = [...events].reverse().find((e) => e.proofStatus === "proved");
-  const totalHints = events.reduce((acc, e) => acc + e.hintsUsed, 0);
+  const latestSummary = useMemo(() => {
+    const runs = segmentCaseRuns(events);
+    const latestRunEvents = (runs[runs.length - 1]?.events ?? events).filter(isAssessmentEvent);
+    const hintsByStep = new Map<string, number>();
+    for (const ev of latestRunEvents) {
+      hintsByStep.set(ev.stepId, Math.max(hintsByStep.get(ev.stepId) ?? 0, ev.hintsUsed));
+    }
+    const totalHints = [...hintsByStep.values()].reduce((acc, n) => acc + n, 0);
+    const uniqueTraps = [...new Set(latestRunEvents.flatMap((e) => e.traps))];
+    const provedEvent = [...latestRunEvents].reverse().find((e) => e.proofStatus === "proved");
+    const loggedObjectives = [...new Set(latestRunEvents.flatMap((e) => e.assesses))];
+    return { totalHints, uniqueTraps, provedEvent, loggedObjectives, latestRunEvents };
+  }, [events]);
+
+  const { totalHints, uniqueTraps, provedEvent, loggedObjectives } = latestSummary;
 
   return (
     <section
@@ -223,7 +234,6 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
                 variant="comic"
                 importAriaLabel="Import save JSON file"
                 onExportBackup={onExportBackup}
-                {...(onImportBackup ? { onImportBackup } : {})}
                 trailingActions={
                   <>
                     <button
@@ -260,7 +270,7 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
                 Objectives logged
               </div>
               <div style={{ fontWeight: 800, marginTop: "0.25rem" }}>
-                {[...new Set(events.flatMap((e) => e.assesses))].join(", ") || "F1.R1.a, D1.R1.a"}
+                {loggedObjectives.join(", ") || program?.header.assesses.join(", ") || "None logged"}
               </div>
             </div>
             <div className="comic-panel-sm" style={{ padding: "0.75rem", background: "var(--comic-tint)" }}>
@@ -289,7 +299,7 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
 
           <div className="comic-panel-sm" style={{ padding: "0.85rem", background: "var(--comic-amber-soft)" }}>
             <div style={{ fontSize: "0.75rem", fontWeight: 800, color: "var(--comic-amber-text)" }}>
-              Traps logged in IndexedDB ({events.length} events)
+              Traps logged in latest run ({latestSummary.latestRunEvents.length} steps)
             </div>
             <div style={{ fontWeight: 700, marginTop: "0.25rem" }}>
               {uniqueTraps.length > 0 ? uniqueTraps.join(", ") : "Zero traps triggered in this run."}

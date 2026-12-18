@@ -117,6 +117,9 @@ items:
   - text: "So it is his."
     answer: thinks
     traps: { saw: F1-T1 }
+hints:
+  - "Did they see it directly?"
+  - "'So it is' signals an inference."
 :::
 @on trap F1-T1
 WATSON: Check item 2!
@@ -237,6 +240,9 @@ WATSON: Out of order!
       "  - text: \"So red cap\"",
       "    answer: thinks",
       "    traps: { saw: F1-T1 }",
+      "hints:",
+      "  - \"Hint 1\"",
+      "  - \"Hint 2\"",
       ":::",
       "@on trap F1-T1",
       "@clue K2",
@@ -323,5 +329,194 @@ WATSON: Out of order!
     expect(res.diagnostics.some((d) => d.message.includes("Invalid '@set'"))).toBe(true);
     expect(res.diagnostics.some((d) => d.message.includes("Duplicate '@on correct'"))).toBe(true);
     expect(res.diagnostics.some((d) => d.message.includes("FAKE-T99"))).toBe(true);
+  });
+
+  it("enforces CC-05 wrong-option trap tags across venn, grid, timeline, meter, choose, and probe, plus TA-02 hints", () => {
+    const missingHints = makeCase(`
+## Hook {beat: hook}
+WATSON: Watch.
+## Model {beat: model}
+WATSON: Model.
+## Try {beat: try}
+::: interact classify stmt
+pattern: F1-P1
+assesses: [F1.R1.a]
+items:
+  - text: "I saw it."
+    answer: saw
+hints:
+  - "Only one hint."
+:::
+@on correct
+@clue K1
+@end
+## Prove {beat: prove}
+::: accuse owner
+question: Who?
+:::
+## Name {beat: name}
+@card F1
+## Carry {beat: carry}
+@carry "Check"
+`);
+    const hintRes = compileCasefile({ source: missingHints, file: "one-hint.case.md", registries: mockRegistries });
+    expect(hintRes.ok).toBe(false);
+    expect(hintRes.diagnostics.some((d) => d.code === "CC-02" && d.message.includes("TA-02"))).toBe(true);
+
+    const missingTrapSrc = makeCase(`
+## Hook {beat: hook}
+WATSON: Watch.
+## Model {beat: model}
+WATSON: Model.
+## Try {beat: try}
+::: interact venn v_bad
+assesses: [F2.R1.a]
+circles:
+  - { id: a, label: Group A }
+  - { id: b, label: Group B }
+items:
+  - text: "Only A"
+    answer: a
+    traps: { b: F2-T1 }
+hints:
+  - "Hint 1."
+  - "Hint 2."
+:::
+::: interact grid g_bad
+assesses: [D6.R1.a]
+rows:
+  - { id: ali, label: Ali }
+  - { id: mei, label: Mei }
+cols:
+  - { id: x, label: X }
+  - { id: y, label: Y }
+solution:
+  ali: x
+  mei: y
+traps:
+  "ali:y": D6-T1
+hints:
+  - "Hint 1."
+  - "Hint 2."
+:::
+::: interact timeline t_bad
+assesses: [D3.R1.a]
+slots: ["1", "2"]
+events:
+  - { id: e1, text: "First", position: 0 }
+  - { id: e2, text: "Second", position: 1 }
+hints:
+  - "Hint 1."
+  - "Hint 2."
+:::
+::: interact meter m_bad
+assesses: [I3.R1.a]
+stops:
+  - { id: lo, label: Low, value: 0 }
+  - { id: mid, label: Mid, value: 50 }
+  - { id: hi, label: High, value: 100 }
+items:
+  - text: "Likely"
+    answer: hi
+hints:
+  - "Hint 1."
+  - "Hint 2."
+:::
+::: interact choose c_bad
+assesses: [E1.R1.a]
+options:
+  - { id: o1, text: "A" }
+  - { id: o2, text: "B" }
+answer: o1
+validSupportClues: [K1]
+hints:
+  - "Hint 1."
+  - "Hint 2."
+:::
+::: interact probe p_bad
+assesses: [I1.R1.a]
+targetFactor: f
+factors:
+  - id: f
+    label: F
+    options: [{ id: a, label: A }, { id: b, label: B }]
+  - id: g
+    label: G
+    options: [{ id: x, label: X }, { id: y, label: Y }]
+baseline: { f: a, g: x }
+baselineResult: "Base"
+outcomes: [{ when: { f: b, g: x }, result: "Changed" }]
+defaultResult: "Unclear"
+conclusions: [{ id: c1, text: "C1" }, { id: c2, text: "C2" }]
+answer: c1
+unfairTestTrap: I1-T1
+hints:
+  - "Hint 1."
+  - "Hint 2."
+:::
+@on correct
+@clue K1
+@end
+## Prove {beat: prove}
+::: accuse owner
+question: Who?
+:::
+## Name {beat: name}
+@card F1
+## Carry {beat: carry}
+@carry "Check"
+`);
+    const parsedTrap = parseCasefile(missingTrapSrc, "missing-traps.case.md");
+    const trapRes = linkCasefile(parsedTrap.ast, mockRegistries);
+    const cc05Msgs = trapRes.diagnostics.filter((d) => d.code === "CC-05").map((d) => d.message);
+    expect(cc05Msgs.some((m) => m.includes("venn@1 'v_bad'"))).toBe(true);
+    expect(cc05Msgs.some((m) => m.includes("grid@1 'g_bad'"))).toBe(true);
+    expect(cc05Msgs.some((m) => m.includes("timeline@1 't_bad'"))).toBe(true);
+    expect(cc05Msgs.some((m) => m.includes("meter@1 'm_bad'"))).toBe(true);
+    expect(cc05Msgs.some((m) => m.includes("choose@1 'c_bad'"))).toBe(true);
+    expect(cc05Msgs.some((m) => m.includes("probe@1 'p_bad'"))).toBe(true);
+
+    // link@1 with partial traps but no wrongEdgeTrap must fail CC-05
+    const badLinkSrc = makeCase(`
+## Hook {beat: hook}
+@scene gate7-morning
+@enter WATSON left
+WATSON: Link test.
+## Model {beat: model}
+@demo lk item 1
+## Try {beat: try}
+::: interact link lk
+assesses: [F1.R1.a]
+nodes:
+  - { id: a1, label: "A1", group: left }
+  - { id: a2, label: "A2", group: left }
+  - { id: b1, label: "B1", group: right }
+  - { id: b2, label: "B2", group: right }
+solution:
+  - { from: a1, to: b1 }
+  - { from: a2, to: b2 }
+traps:
+  "a1->b2": F1-T1
+hints:
+  - "Hint 1."
+  - "Hint 2."
+:::
+@on correct
+@clue K1
+@end
+## Prove {beat: prove}
+::: accuse owner
+question: Who?
+:::
+## Name {beat: name}
+@card F1
+## Carry {beat: carry}
+@carry "Check"
+`);
+    const parsedBadLink = parseCasefile(badLinkSrc, "bad-link.case.md");
+    const badLinkRes = linkCasefile(parsedBadLink.ast, mockRegistries);
+    expect(
+      badLinkRes.diagnostics.some((d) => d.code === "CC-05" && d.message.includes("link@1 'lk'"))
+    ).toBe(true);
   });
 });

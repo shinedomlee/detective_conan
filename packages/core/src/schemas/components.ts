@@ -434,6 +434,9 @@ export const EliminateConfigSchema = z.strictObject({
   cards: z.string().min(1),
   prompt: z.string().min(1).optional(),
   expectedSurvivors: z.array(z.string().min(1)).optional(),
+  traps: z.record(z.string().min(1), z.string().min(1)).optional(),
+  wrongEliminateTrap: z.string().min(1).optional(),
+  missedEliminateTrap: z.string().min(1).optional(),
 });
 
 export type EliminateConfig = z.output<typeof EliminateConfigSchema>;
@@ -445,6 +448,8 @@ export const AccuseConfigSchema = z
     confidence: z.boolean().default(true),
     allowCantTell: z.boolean().default(false),
     cantTellExpected: z.boolean().default(false),
+    wrongTrap: z.string().min(1).optional(),
+    unprovedTrap: z.string().min(1).optional(),
   })
   .refine((data) => !data.cantTellExpected || data.allowCantTell, {
     path: ["allowCantTell"],
@@ -518,6 +523,7 @@ export const LinkConfigSchema = z
     nodes: z.array(LinkNodeSchema).min(2),
     solution: z.array(LinkEdgeSchema).min(1),
     traps: z.record(z.string(), z.string()).optional(),
+    wrongEdgeTrap: z.string().min(1).optional(),
   })
   .superRefine((data, ctx) => {
     const nodeIds = collectUniqueIds(data.nodes, ["nodes"], "link node", ctx);
@@ -774,6 +780,9 @@ export const CompiledEliminateConfigSchema = z.strictObject({
   cards: z.string().min(1),
   promptKey: z.string().min(1).optional(),
   expectedSurvivors: z.array(z.string().min(1)).optional(),
+  traps: z.record(z.string().min(1), z.string().min(1)).optional(),
+  wrongEliminateTrap: z.string().min(1).optional(),
+  missedEliminateTrap: z.string().min(1).optional(),
 });
 export type CompiledEliminateConfig = z.output<typeof CompiledEliminateConfigSchema>;
 
@@ -783,6 +792,8 @@ export const CompiledAccuseConfigSchema = z.strictObject({
   confidence: z.boolean().default(true),
   allowCantTell: z.boolean().default(false),
   cantTellExpected: z.boolean().default(false),
+  wrongTrap: z.string().min(1).optional(),
+  unprovedTrap: z.string().min(1).optional(),
 });
 export type CompiledAccuseConfig = z.output<typeof CompiledAccuseConfigSchema>;
 
@@ -911,6 +922,7 @@ export const CompiledLinkConfigSchema = z.strictObject({
   nodes: z.array(CompiledLinkNodeSchema).min(2),
   solution: z.array(CompiledLinkEdgeSchema).min(1),
   traps: z.record(z.string(), z.string()).optional(),
+  wrongEdgeTrap: z.string().min(1).optional(),
 });
 export type CompiledLinkConfig = z.output<typeof CompiledLinkConfigSchema>;
 

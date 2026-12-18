@@ -79,6 +79,8 @@ export const InstructionSchema = z.discriminatedUnion("op", [
     confidence: z.boolean(),
     allowCantTell: z.boolean().optional(),
     cantTellExpected: z.boolean().optional(),
+    wrongTrap: z.string().min(1).optional(),
+    unprovedTrap: z.string().min(1).optional(),
     outcomes: z.record(z.string(), z.string()),
   }),
   z.object({
@@ -157,7 +159,8 @@ export const CaseProgramV1Schema = z.object({
     minutes: z.number().positive(),
     language: z.string(),
     languageBound: z.boolean(),
-    kind: z.enum(["story", "check"]).optional(),
+    kind: z.enum(["story", "check", "side"]).optional(),
+    watsonPromptKey: z.string().min(1).optional(),
   }),
   requires: z.object({
     engine: z.string(),
@@ -246,7 +249,18 @@ export const PlayEventSchema = z.object({
   confidence: ConfidenceLevelSchema.optional(),
   durationMs: z.number().nonnegative(),
   timestamp: z.string(),
-  eventKind: z.enum(["interaction", "accuse", "watson_coplay"]).optional(),
+  eventKind: z
+    .enum([
+      "interaction",
+      "accuse",
+      "watson_coplay",
+      "checkpoint",
+      "hint",
+      "choice",
+      "demo",
+      "engine_error",
+    ])
+    .optional(),
   answer: z.unknown().optional(),
   attachedClues: z.array(z.string()).optional(),
   watsonRating: z.enum(["clear", "needs_work"]).optional(),
@@ -261,12 +275,13 @@ export const PackManifestSchema = z.object({
   description: z.string().min(1).optional(),
   rank: RankSchema,
   setting: z.string(),
-  kind: z.enum(["story", "check"]).optional(),
+  kind: z.enum(["story", "check", "side"]).optional(),
   cases: z.array(
     z.object({
       id: z.string(),
       order: z.number().int().positive(),
       file: z.string(),
+      version: z.string().min(1).optional(),
       sha256: z.string().regex(/^[0-9a-f]{64}$/),
       title: z.string().min(1).optional(),
       summary: z.string().min(1).optional(),
@@ -285,15 +300,17 @@ export const PackCatalogEntrySchema = z.object({
   description: z.string().min(1).optional(),
   rank: RankSchema,
   setting: z.string().min(1),
-  kind: z.enum(["story", "check"]).default("story"),
+  kind: z.enum(["story", "check", "side"]).default("story"),
   manifestUrl: z.string().min(1),
   baseUrl: z.string().min(1),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   caseCount: z.number().int().nonnegative(),
 });
 export type PackCatalogEntry = z.output<typeof PackCatalogEntrySchema>;
 
 export const PackCatalogSchema = z.object({
   formatVersion: z.literal("0.1"),
+  registriesSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   packs: z.array(PackCatalogEntrySchema),
 });
 export type PackCatalog = z.output<typeof PackCatalogSchema>;
@@ -305,6 +322,7 @@ export const PlayerSettingsSchema = z.object({
     .union([z.literal(0), z.number().int().min(5).max(120)])
     .optional(),
   watsonCoPlay: z.boolean().default(true),
+  unlockAllCases: z.boolean().default(false),
 });
 export type PlayerSettings = z.output<typeof PlayerSettingsSchema>;
 
@@ -376,6 +394,8 @@ export const PlaytestNoteRecordSchema = z.object({
   caseId: z.string().min(1),
   caseVersion: z.string().min(1),
   note: z.string().min(1),
+  anchorEventId: z.string().min(1).optional(),
+  eventCount: z.number().int().nonnegative().optional(),
   createdAt: z.string().min(1),
 });
 export type PlaytestNoteRecord = z.output<typeof PlaytestNoteRecordSchema>;

@@ -405,6 +405,12 @@ export function emitCaseProgram(
         const confidence = node.rawConfig["confidence"] !== false;
         const allowCantTell = node.rawConfig["allowCantTell"] === true;
         const cantTellExpected = node.rawConfig["cantTellExpected"] === true;
+        const wrongTrap =
+          typeof node.rawConfig["wrongTrap"] === "string" ? node.rawConfig["wrongTrap"] : undefined;
+        const unprovedTrap =
+          typeof node.rawConfig["unprovedTrap"] === "string"
+            ? node.rawConfig["unprovedTrap"]
+            : undefined;
         const outcomesMap: Record<string, string> = {};
 
         emit(
@@ -416,11 +422,22 @@ export function emitCaseProgram(
             confidence,
             ...(allowCantTell ? { allowCantTell: true } : {}),
             ...(cantTellExpected ? { cantTellExpected: true } : {}),
+            ...(wrongTrap !== undefined ? { wrongTrap } : {}),
+            ...(unprovedTrap !== undefined ? { unprovedTrap } : {}),
             outcomes: outcomesMap,
           },
           node.span.line,
           beat
         );
+
+        const fallbackTraps = new Map<string, string>();
+        const regTrap = (tid: string) => {
+          const p = tid.split("-")[0] ?? "";
+          const fb = registries.curriculum.units[p]?.traps[tid]?.defaultFeedback;
+          if (fb) fallbackTraps.set(tid, fb);
+        };
+        regTrap(wrongTrap ?? "D1-T1");
+        regTrap(unprovedTrap ?? "F4-T1");
 
         emitOutcomeHandlers(
           node.outcomes,
@@ -429,7 +446,7 @@ export function emitCaseProgram(
           afterLabel,
           beat,
           node.span.line,
-          new Map()
+          fallbackTraps
         );
         break;
       }
@@ -447,6 +464,9 @@ export function emitCaseProgram(
     emit({ op: "end" }, lastScene?.span.line ?? 1, lastScene?.beat ?? "carry");
   }
 
+  const watsonPromptKey =
+    fm.watsonPrompt !== undefined ? addString("prove", fm.watsonPrompt) : undefined;
+
   return {
     formatVersion: "0.1",
     header: {
@@ -462,7 +482,8 @@ export function emitCaseProgram(
       minutes: fm.minutes,
       language: fm.language,
       languageBound: fm.languageBound ?? fm.units.includes("F3"),
-      ...(fm.kind === "check" ? { kind: "check" as const } : {}),
+      ...(fm.kind && fm.kind !== "story" ? { kind: fm.kind } : {}),
+      ...(watsonPromptKey !== undefined ? { watsonPromptKey } : {}),
     },
     requires: {
       engine: "^0.1.0",
@@ -523,6 +544,15 @@ function extractConfigStrings(
         : {}),
       ...(Array.isArray(config["expectedSurvivors"])
         ? { expectedSurvivors: [...config["expectedSurvivors"]] }
+        : {}),
+      ...(config["traps"] !== undefined
+        ? { traps: { ...(config["traps"] as Record<string, string>) } }
+        : {}),
+      ...(typeof config["wrongEliminateTrap"] === "string"
+        ? { wrongEliminateTrap: config["wrongEliminateTrap"] }
+        : {}),
+      ...(typeof config["missedEliminateTrap"] === "string"
+        ? { missedEliminateTrap: config["missedEliminateTrap"] }
         : {}),
     };
   }
@@ -674,6 +704,7 @@ function extractConfigStrings(
         ...(edge.locked ? { locked: true } : {}),
       })),
       ...(config["traps"] !== undefined ? { traps: { ...(config["traps"] as Record<string, string>) } } : {}),
+      ...(typeof config["wrongEdgeTrap"] === "string" ? { wrongEdgeTrap: config["wrongEdgeTrap"] } : {}),
     };
   }
   if (componentId === "probe@1") {
@@ -767,9 +798,20 @@ function collectFallbackTraps(
     if (componentId === "choose@1" && typeof config["wrongClueTrap"] === "string") {
       registerTrap(config["wrongClueTrap"]);
     }
+    if (componentId === "link@1" && typeof config["wrongEdgeTrap"] === "string") {
+      registerTrap(config["wrongEdgeTrap"]);
+    }
     if (componentId === "probe@1" && typeof config["unfairTestTrap"] === "string") {
       registerTrap(config["unfairTestTrap"]);
     }
+    return;
+  }
+
+  if (componentId === "eliminate@1") {
+    const traps = (config["traps"] as Record<string, string> | undefined) ?? {};
+    for (const trapId of Object.values(traps)) registerTrap(trapId);
+    registerTrap(typeof config["wrongEliminateTrap"] === "string" ? config["wrongEliminateTrap"] : "D1-T2");
+    registerTrap(typeof config["missedEliminateTrap"] === "string" ? config["missedEliminateTrap"] : "D1-T1");
     return;
   }
 

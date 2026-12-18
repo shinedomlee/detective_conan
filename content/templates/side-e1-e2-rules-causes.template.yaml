@@ -1,0 +1,109 @@
+schemaVersion: 1
+id: side-e1-e2-rules-causes
+description: "Side practice for E1 (Find the rule) and E2 (Counterexamples & cause)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [E1, E2]
+  assesses: [E1.R1.a, E2.R1.a]
+  minutes: 8
+  cast: [watson, ali, mei, leo]
+  world:
+    people:
+      ali: { tray: plain, key: "{{wrongKey}}" }
+      mei: { tray: gold, key: "{{rightKey}}" }
+    shown: [people.tray]
+    unknown:
+      opener: { one_of: people }
+    truth:
+      opener: mei
+  clues:
+    K1:
+      text: "Only the {{rightKey}} opened Lock A and Lock B."
+      source: saw
+      by: watson
+      logic: "opener.key = '{{rightKey}}'"
+    K2:
+      text: "Key tag list: Ali holds {{wrongKey}}; Mei holds {{rightKey}}."
+      source: document
+      reveals: [people.key]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Find the rule that passes every test and connect the real cause!
+
+  ## Model {beat: model}
+  WATSON: Reject any rule broken by a single counterexample.
+
+  ## Try {beat: try}
+  @clue K1
+  ::: interact choose rule-pick
+  pattern: E1-P1
+  assesses: [E1.R1.a]
+  prompt: "Pick the rule proven by Clue K1 and attach Clue K1."
+  options:
+    - { id: rule_right, text: "Only the {{rightKey}} unlocks Lock A and Lock B." }
+    - { id: rule_wrong, text: "Any plain tray unlocks Lock A and Lock B." }
+  answer: rule_right
+  validSupportClues: [K1]
+  traps: { rule_wrong: E1-T1 }
+  wrongClueTrap: E1-T2
+  hints:
+    - "Check which rule fits both Lock A and Lock B."
+    - "Pick Clue K1 on your Clue Board as backing evidence."
+  :::
+  ::: interact link cause-map
+  pattern: E2-P1
+  assesses: [E2.R1.a]
+  prompt: "Link the true physical trigger and ignore the decoy sound."
+  nodes:
+    - { id: key_turn, label: "{{rightKey}} turned latch", group: left }
+    - { id: horn, label: "Outside bell chimed", group: left }
+    - { id: door_open, label: "Lock clicked open", group: right }
+  solution:
+    - { from: key_turn, to: door_open }
+  traps:
+    "horn->door_open": E2-T1
+  wrongEdgeTrap: E2-T2
+  hints:
+    - "A distant chime does not turn a physical lock."
+    - "Connect {{rightKey}} turned latch to Lock clicked open."
+  :::
+
+  ## Prove {beat: prove}
+  @clue K2
+  ::: accuse opener
+  question: "Who holds the {{rightKey}} that opened the locks?"
+  :::
+
+  ## Name {beat: name}
+  @card E1
+  @card E2
+
+  ## Carry {beat: carry}
+  @carry "Ask whether a trigger actually touches the result or just happened nearby."
+instances:
+  - id: SIDE-E1-E2-AIRPORT
+    params:
+      title: "Side Case: Gate Latch"
+      order: 113
+      setting: airport
+      scene: crew-lounge
+      rightKey: star_key
+      wrongKey: dot_key
+  - id: SIDE-E1-E2-KITCHEN
+    params:
+      title: "Side Case: Pantry Latch"
+      order: 114
+      setting: kitchen
+      scene: home-kitchen
+      rightKey: brass_key
+      wrongKey: tin_key

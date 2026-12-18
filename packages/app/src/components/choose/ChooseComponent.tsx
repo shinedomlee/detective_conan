@@ -2,21 +2,39 @@ import React, { useEffect, useMemo, useState } from "react";
 import { CompiledChooseConfigSchema, type CompiledChooseConfig } from "@dc/core";
 import { evaluateChoose } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
+import { t } from "../../i18n/uiStrings.js";
 
 interface ChooseDraft {
   selectedOptionId: string | null;
   supportClueId: string | null;
 }
 
+function pickPreferredSupportClue(
+  validSupportClues: readonly string[] | undefined,
+  revealedClues: readonly string[] | undefined,
+  inlineEvidenceIds: readonly string[] | undefined
+): string | null {
+  if (!validSupportClues || validSupportClues.length === 0) return null;
+  if (inlineEvidenceIds && inlineEvidenceIds.length > 0) {
+    return validSupportClues.find((cid) => inlineEvidenceIds.includes(cid)) ?? validSupportClues[0] ?? null;
+  }
+  return validSupportClues.find((cid) => revealedClues?.includes(cid)) ?? validSupportClues[0] ?? null;
+}
+
 function parseChooseDraft(
   config: CompiledChooseConfig,
   initialDraft: unknown,
-  workedIndices: readonly number[]
+  workedIndices: readonly number[],
+  revealedClues?: readonly string[]
 ): ChooseDraft {
   if (workedIndices.length > 0) {
     return {
       selectedOptionId: config.answer,
-      supportClueId: config.validSupportClues?.[0] ?? null,
+      supportClueId: pickPreferredSupportClue(
+        config.validSupportClues,
+        revealedClues,
+        config.evidence?.map((e) => e.id)
+      ),
     };
   }
   const raw = initialDraft as Partial<ChooseDraft> | undefined;
@@ -45,14 +63,14 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
   const isLocked = mode === "review" || workedIndices.length > 0;
 
   const [draft, setDraft] = useState<ChooseDraft>(() =>
-    parseChooseDraft(config, initialDraft, workedIndices)
+    parseChooseDraft(config, initialDraft, workedIndices, context?.revealedClues)
   );
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
   const [mountTime] = useState<number>(() => Date.now());
 
   useEffect(() => {
-    setDraft(parseChooseDraft(config, initialDraft, workedIndices));
-  }, [config, initialDraft, workedIndices]);
+    setDraft(parseChooseDraft(config, initialDraft, workedIndices, context?.revealedClues));
+  }, [config, context?.revealedClues, initialDraft, workedIndices]);
 
   const cluePool = useMemo(() => {
     if (config.evidence && config.evidence.length > 0) {
@@ -78,6 +96,17 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
 
   if (mode === "demo") {
     const ansOpt = config.options.find((o) => o.id === config.answer) ?? config.options[0]!;
+    const demoClueId = pickPreferredSupportClue(
+      config.validSupportClues,
+      context?.revealedClues,
+      config.evidence?.map((e) => e.id)
+    );
+    const demoClueText = demoClueId
+      ? (cluePool.find((c) => c.id === demoClueId)?.text ??
+        (context?.world?.clues[demoClueId]
+          ? resolveText(context.world.clues[demoClueId]!.textKey)
+          : demoClueId))
+      : null;
     return (
       <div
         className="comic-panel-sm"
@@ -85,12 +114,12 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
         data-testid="choose-demo-board"
       >
         <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          Watson&apos;s worked example (Choose + Evidence)
+          {t("choose.demoTitle")}
         </div>
         <div className="comic-panel-sm" style={{ padding: "0.75rem", fontWeight: 700 }}>
-          Best match: &ldquo;{resolveText(ansOpt.textKey)}&rdquo;
-          {requiresSupport && config.validSupportClues?.[0]
-            ? ` (backed by clue ${config.validSupportClues[0]})`
+          {t("choose.bestMatch")}: &ldquo;{resolveText(ansOpt.textKey)}&rdquo;
+          {requiresSupport && demoClueText
+            ? ` (${t("choose.backedBy")}: "${demoClueText}")`
             : ""}
           .
         </div>
@@ -109,7 +138,7 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
               })
             }
           >
-            Got it — my turn
+            {t("common.gotItMyTurn")}
           </button>
         </div>
       </div>
@@ -129,9 +158,7 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
   const handleSubmit = () => {
     const res = evaluateChoose(config, draft, workedIndices);
     if (!res.complete) {
-      const msg = requiresSupport
-        ? "Pick an option AND attach one supporting clue first."
-        : "Pick the best option before checking.";
+      const msg = requiresSupport ? t("choose.validationBoth") : t("choose.validationOption");
       setValidationMsg(msg);
       speak(msg);
       return;
@@ -146,11 +173,23 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
     });
   };
 
+  const optionLabelById = (optionId: string | null | undefined): string => {
+    if (!optionId) return "none";
+    const found = config.options.find((o) => o.id === optionId);
+    return found ? resolveText(found.textKey) : optionId;
+  };
+  const clueLabelById = (clueId: string | null | undefined): string => {
+    if (!clueId) return "none";
+    const found = cluePool.find((c) => c.id === clueId);
+    return found ? found.text : clueId;
+  };
+  const expectedClueId = config.validSupportClues?.[0];
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }} data-testid="choose-board">
       {!hidePrompt && (
         <h3 style={{ margin: 0, fontWeight: 800, fontSize: "1.02rem" }}>
-          {config.promptKey ? resolveText(config.promptKey) : "Pick the best answer and backing clue."}
+          {config.promptKey ? resolveText(config.promptKey) : t("choose.defaultPrompt")}
         </h3>
       )}
 
@@ -162,8 +201,8 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
           <strong>Review Mode:</strong>{" "}
           {draft.selectedOptionId === config.answer &&
           (!requiresSupport || (draft.supportClueId !== null && validSupportSet.has(draft.supportClueId)))
-            ? "Matched expected option & backing clue."
-            : `Your pick: ${draft.selectedOptionId ?? "none"}${requiresSupport ? ` (clue: ${draft.supportClueId ?? "none"})` : ""} | Correct: ${config.answer}${requiresSupport && config.validSupportClues?.[0] ? ` (clue: ${config.validSupportClues[0]})` : ""}`}
+            ? t("choose.reviewMatched")
+            : `Your pick: "${optionLabelById(draft.selectedOptionId)}"${requiresSupport ? ` (clue: "${clueLabelById(draft.supportClueId)}")` : ""} | Correct: "${optionLabelById(config.answer)}"${requiresSupport && expectedClueId ? ` (clue: "${clueLabelById(expectedClueId)}")` : ""}`}
         </div>
       )}
 
@@ -205,10 +244,10 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
               </button>
               <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
                 {mode === "review" && isAnswer && (
-                  <span className="pill-badge pill-badge--emerald">Correct Answer</span>
+                  <span className="pill-badge pill-badge--emerald">{t("choose.correctAnswer")}</span>
                 )}
                 {mode === "review" && isPicked && !isAnswer && (
-                  <span className="pill-badge pill-badge--crimson">Your Pick</span>
+                  <span className="pill-badge pill-badge--crimson">{t("choose.yourPick")}</span>
                 )}
                 <button
                   type="button"
@@ -216,7 +255,7 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
                   aria-label={`Read aloud: ${text}`}
                   onClick={() => speak(text)}
                 >
-                  Read
+                  {t("common.read")}
                 </button>
               </div>
             </div>
@@ -227,11 +266,11 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
       {requiresSupport && (
         <div className="comic-panel-sm" style={{ padding: "0.8rem", background: "var(--comic-tint)" }}>
           <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-            Attach supporting clue:
+            {t("choose.attachClue")}
           </div>
           {cluePool.length === 0 ? (
             <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--comic-muted)" }}>
-              No supporting clues unlocked yet.
+              {t("choose.noClues")}
             </div>
           ) : (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
@@ -267,7 +306,7 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
             className="comic-btn comic-btn--primary"
             onClick={handleSubmit}
           >
-            Check Answer
+            {t("common.checkAnswer")}
           </button>
         </div>
       )}

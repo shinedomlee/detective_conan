@@ -103,6 +103,9 @@ assesses: [D1.R1.a]
 cards: bags
 prompt: "Rule out anyone whose bag lacks a blue ribbon OR a green tag."
 expectedSurvivors: [ali]
+hints:
+  - "Check both clues: blue ribbon AND green tag."
+  - "Mei has a yellow tag and Raj has a red ribbon — cross both out."
 :::
 @on wrong
 WATSON: The missing bag needs BOTH blue ribbon AND green tag.

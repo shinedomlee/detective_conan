@@ -229,6 +229,7 @@ async function run(): Promise<void> {
       id: entry.id,
       order: entry.order,
       fileName: outFileName,
+      version: hdr.version,
       jsonText: res.json,
       title: caseTitle,
       ...(entry.summary !== undefined ? { summary: entry.summary } : {}),

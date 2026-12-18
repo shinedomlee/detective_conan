@@ -95,7 +95,7 @@ items:
     traps: { sure: C5-T1 }
   - text: "Only one kitchen mitt fits the unique cocoa crumb test."
     answer: sure
-    traps: { guess: C5-T2 }
+    traps: { guess: C5-T2, think: C5-T2 }
 hints:
   - "If two suspects still fit, can you claim 100% Sure?"
   - "When zero rivals remain, you earn Sure!"

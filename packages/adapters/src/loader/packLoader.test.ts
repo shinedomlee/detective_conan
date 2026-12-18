@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   loadPackCatalog,
   loadPackManifest,
+  loadRuntimeRegistries,
   loadVerifiedCaseProgram,
   PackLoadError,
   sha256Hex,
@@ -94,6 +95,8 @@ describe("PackLoader & SHA-256 verification (EN-01, NF-09)", () => {
     expect(catalog.packs[0]?.packId).toBe("CB1");
     expect(catalog.packs[0]?.baseUrl).toBe("packs/cb1-airport");
     expect(catalog.packs[0]?.caseCount).toBeGreaterThanOrEqual(8);
+    expect(catalog.registriesSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(catalog.packs.every((p) => /^[a-f0-9]{64}$/.test(p.sha256 ?? ""))).toBe(true);
 
     const badFetcher = createMapFetcher({
       "/packs/index.json": new TextEncoder().encode('{"formatVersion":"9.9"}'),
@@ -196,6 +199,37 @@ describe("PackLoader & SHA-256 verification (EN-01, NF-09)", () => {
         delete (globalThis as { crypto?: unknown }).crypto;
       }
     }
+  });
+
+  it("verifies expected SHA-256 hashes on loadPackManifest and loadRuntimeRegistries (NF-09)", async () => {
+    const manifestBytes = new TextEncoder().encode(
+      JSON.stringify({
+        formatVersion: "0.1",
+        packId: "CB1",
+        title: "Casebook 1",
+        rank: "R1",
+        setting: "airport",
+        cases: [],
+      })
+    );
+    const validHash = await sha256Hex(manifestBytes);
+    const badHash = "0".repeat(64);
+    const fetcher = createMapFetcher({
+      "/packs/cb1/pack.json": manifestBytes,
+      "/registries/registries.json": new TextEncoder().encode('{"bad":true}'),
+    });
+
+    const okManifest = await loadPackManifest("/packs/cb1/pack.json", fetcher, validHash);
+    expect(okManifest.packId).toBe("CB1");
+
+    await expect(loadPackManifest("/packs/cb1/pack.json", fetcher, badHash)).rejects.toMatchObject({
+      code: "INTEGRITY_MISMATCH",
+    });
+    await expect(
+      loadRuntimeRegistries("/registries/registries.json", fetcher, badHash)
+    ).rejects.toMatchObject({
+      code: "INTEGRITY_MISMATCH",
+    });
   });
 });
 

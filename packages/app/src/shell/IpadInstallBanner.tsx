@@ -40,7 +40,7 @@ export const IpadInstallBanner: React.FC = () => {
     >
       <div style={{ fontSize: "0.85rem", fontWeight: 700, flex: "1 1 260px" }}>
         <strong>Parent Tip (iPad Offline Save):</strong> Tap Safari&apos;s{" "}
-        <strong>Share &rarr; Add to Home Screen</strong> so detective saves stay immune to Safari&apos;s 7-day cleanup.
+        <strong>Share &rarr; Add to Home Screen</strong> before starting — Home-Screen apps keep separate storage from Safari and stay immune to Safari&apos;s 7-day cleanup.
       </div>
       <button type="button" className="control-btn" onClick={() => setDismissed(true)}>
         Got it

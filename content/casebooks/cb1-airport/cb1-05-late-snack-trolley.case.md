@@ -71,15 +71,15 @@ events:
   - id: e2
     text: "Ali goes inside Crew Lounge before 9:15."
     position: 1
-    traps: { "2": D3-T1, "3": D3-T2 }
+    traps: { "0": D3-T1, "2": D3-T1, "3": D3-T2 }
   - id: e3
     text: "Nina wheels the trolley near the side lift."
     position: 2
-    traps: { "0": D3-T1, "1": D3-T2 }
+    traps: { "0": D3-T1, "1": D3-T2, "3": D3-T1 }
   - id: e4
     text: "Leo comes back and sees an empty space."
     position: 3
-    traps: { "1": D3-T1 }
+    traps: { "0": D3-T1, "1": D3-T1, "2": D3-T1 }
 hints:
   - "Leo returns LAST after the trolley vanishes."
   - "Ali left for the lounge right before Nina pushed the trolley."

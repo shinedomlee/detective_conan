@@ -1,0 +1,108 @@
+schemaVersion: 1
+id: side-d4-d5-rules-truth
+description: "Side practice for D4 (If-then rules) and D5 (Truth and lies)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [D4, D5]
+  assesses: [D4.R1.a, D5.R1.a]
+  minutes: 8
+  cast: [watson, ali, mei, tomas]
+  world:
+    people:
+      ali: { pass: plain, spot: "{{spotWrong}}" }
+      mei: { pass: silver, spot: "{{spotRight}}" }
+    shown: [people.pass]
+    unknown:
+      visitor: { one_of: people }
+    truth:
+      visitor: mei
+  clues:
+    K1:
+      text: "Only the visitor who reached {{spotRight}} took the ticket."
+      source: saw
+      by: watson
+      logic: "visitor.spot = '{{spotRight}}'"
+    K2:
+      text: "Sign-in card: Ali stayed at {{spotWrong}}; Mei visited {{spotRight}}."
+      source: document
+      reveals: [people.spot]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Test if-then rules safely and check which claim fits every clue!
+
+  ## Model {beat: model}
+  @demo rule-sort item 1
+  WATSON: Remember P proves Q and not-Q rules out P.
+
+  ## Try {beat: try}
+  @clue K1
+  ::: interact classify rule-sort
+  pattern: D4-P1
+  assesses: [D4.R1.a]
+  items:
+    - text: "Rule: If the pot spilled, the mat is wet."
+      answer: safe
+      traps: { trap: D4-T2 }
+    - text: "Mat stayed bone dry -> the pot did NOT spill."
+      answer: safe
+      traps: { trap: D4-T2 }
+    - text: "Mat is wet -> the pot MUST have spilled."
+      answer: trap
+      traps: { safe: D4-T1 }
+  hints:
+    - "A dry mat safely rules out a spill (not-Q means not-P)."
+    - "A wet mat could come from rain — never run Q -> P backwards."
+  :::
+  ::: interact suppose clash-check
+  pattern: D5-P1
+  assesses: [D5.R1.a]
+  prompt: "Suppose each story true and click the one consistent with Clue K1."
+  statements:
+    - { id: s_ali, speaker: ali, text: "Nobody visited {{spotRight}} at all today.", clashesWith: [s_mei] }
+    - { id: s_mei, speaker: mei, text: "I stopped by {{spotRight}} to pick up the ticket.", clashesWith: [s_ali] }
+  answer: s_mei
+  traps: { s_ali: D5-T2 }
+  hints:
+    - "Suppose Ali's claim true and compare it against Clue K1."
+    - "Mei's claim agrees with Clue K1 without clashing."
+  :::
+
+  ## Prove {beat: prove}
+  @clue K2
+  ::: accuse visitor
+  question: "Who picked up the ticket at {{spotRight}}?"
+  :::
+
+  ## Name {beat: name}
+  @card D4
+  @card D5
+
+  ## Carry {beat: carry}
+  @carry "When two claims clash, check which one agrees with solid facts."
+instances:
+  - id: SIDE-D4-D5-SCHOOL
+    params:
+      title: "Side Case: Dry Desk Rule"
+      order: 109
+      setting: school
+      scene: canteen
+      spotWrong: courtyard
+      spotRight: shelf
+  - id: SIDE-D4-D5-KITCHEN
+    params:
+      title: "Side Case: Dry Counter Rule"
+      order: 110
+      setting: kitchen
+      scene: dining-table
+      spotWrong: porch
+      spotRight: pantry

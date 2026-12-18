@@ -1,0 +1,116 @@
+schemaVersion: 1
+id: side-c4-c5-bias-calibration
+description: "Side practice for C4 (Mind traps) and C5 (How sure am I)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [C4, C5]
+  assesses: [C4.R1.a, C5.R1.a]
+  minutes: 8
+  cast: [watson, ali, mei, leo]
+  world:
+    people:
+      ali: { mug: red, locker: "{{wrongBox}}" }
+      mei: { mug: red, locker: "{{rightBox}}" }
+    shown: [people.mug]
+    unknown:
+      finder: { one_of: people }
+    truth:
+      finder: mei
+  clues:
+    K1:
+      text: "Balanced check confirms only {{rightBox}} held the note."
+      source: saw
+      by: watson
+      logic: "finder.locker = '{{rightBox}}'"
+    K2:
+      text: "Locker sheet: Ali has {{wrongBox}}; Mei has {{rightBox}}."
+      source: document
+      reveals: [people.locker]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Resist first hunches and calibrate certainty honestly!
+
+  ## Model {beat: model}
+  @demo sure-scale item 1
+  WATSON: Pick the balanced test first and save Sure for zero rivals.
+
+  ## Try {beat: try}
+  @clue K1
+  ::: interact choose bias-check
+  pattern: C4-P1
+  assesses: [C4.R1.a]
+  prompt: "Pick the balanced check against an early red-mug hunch, plus Clue K1."
+  options:
+    - { id: test_fair, text: "Check which locker held the note even against your hunch." }
+    - { id: chase_hunch, text: "Blame Ali immediately just for holding a red mug." }
+  answer: test_fair
+  validSupportClues: [K1]
+  traps: { chase_hunch: C4-T1 }
+  wrongClueTrap: C4-T2
+  hints:
+    - "Both Ali and Mei own red mugs — test locker {{rightBox}} fairly."
+    - "Pick the balanced locker check and attach Clue K1."
+  :::
+  ::: interact meter sure-scale
+  pattern: C5-P1
+  assesses: [C5.R1.a]
+  prompt: "Match certainty to what the clues actually prove."
+  stops:
+    - { id: guess, label: Guess, value: 15 }
+    - { id: think, label: Think, value: 60 }
+    - { id: sure, label: Sure, value: 100 }
+  items:
+    - text: "Demo: picking blindly before seeing Clue K1."
+      answer: guess
+      traps: { think: C5-T1, sure: C5-T1 }
+    - text: "Seeing only a red mug owned by both suspects."
+      answer: think
+      acceptedStops: [guess]
+      traps: { sure: C5-T1 }
+    - text: "Reading K1 and K2 together leaves zero rivals."
+      answer: sure
+      traps: { guess: C5-T2, think: C5-T2 }
+  hints:
+    - "While two red-mug owners remain, never claim 100% Sure."
+    - "Once K1 and K2 leave zero rivals, pick Sure."
+  :::
+
+  ## Prove {beat: prove}
+  @clue K2
+  ::: accuse finder
+  question: "Who keeps {{rightBox}} where the note rested?"
+  :::
+
+  ## Name {beat: name}
+  @card C4
+  @card C5
+
+  ## Carry {beat: carry}
+  @carry "Ask 'what clue could prove my first hunch wrong?' before deciding."
+instances:
+  - id: SIDE-C4-C5-AIRPORT
+    params:
+      title: "Side Case: Red Mug Hunch"
+      order: 125
+      setting: airport
+      scene: gate7-morning
+      rightBox: box_b2
+      wrongBox: box_a1
+  - id: SIDE-C4-C5-SCHOOL
+    params:
+      title: "Side Case: Locker Hunch"
+      order: 126
+      setting: school
+      scene: canteen
+      rightBox: cubby_5
+      wrongBox: cubby_2

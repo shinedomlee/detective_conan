@@ -1,0 +1,114 @@
+schemaVersion: 1
+id: side-d6-grid
+description: "Side practice for D6 (Grids and cases)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [D6]
+  assesses: [D6.R1.a]
+  minutes: 8
+  cast: [watson, ali, mei, sam]
+  world:
+    people:
+      ali: { seat: front, tool: "{{toolB}}" }
+      mei: { seat: back, tool: "{{toolA}}" }
+      sam: { seat: side, tool: "{{toolC}}" }
+    shown: [people.seat]
+    unknown:
+      holder: { one_of: people }
+    truth:
+      holder: mei
+  clues:
+    K1:
+      text: "Whoever fixed the shelf used the {{toolA}}."
+      source: saw
+      by: watson
+      logic: "holder.tool = '{{toolA}}'"
+    K2:
+      text: "Tool sign-out card: Ali took {{toolB}}; Mei took {{toolA}}; Sam took {{toolC}}."
+      source: document
+      reveals: [people.tool]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Match every person to one tool on our grid cleanly!
+
+  ## Model {beat: model}
+  WATSON: Lock Sam's row and column first, then fill the last two pairs.
+
+  ## Try {beat: try}
+  @clue K1
+  @clue K2
+  ::: interact grid mini-grid
+  pattern: D6-P1
+  assesses: [D6.R1.a]
+  prompt: "Match each helper to their signed-out item."
+  rows:
+    - { id: ali, label: Ali }
+    - { id: mei, label: Mei }
+    - { id: sam, label: Sam }
+  cols:
+    - { id: toolA, label: "{{toolALabel}}" }
+    - { id: toolB, label: "{{toolBLabel}}" }
+    - { id: toolC, label: "{{toolCLabel}}" }
+  solution:
+    ali: toolB
+    mei: toolA
+    sam: toolC
+  givens:
+    - { row: sam, col: toolC, value: tick }
+  traps:
+    "ali:toolA": D6-T2
+    "ali:toolC": D6-T1
+    "mei:toolB": D6-T2
+    "mei:toolC": D6-T1
+    "sam:toolA": D6-T1
+    "sam:toolB": D6-T1
+  hints:
+    - "Sam is already locked on {{toolCLabel}}, so Ali and Mei cannot take it."
+    - "Clue K2 gives Ali {{toolBLabel}} and Mei {{toolALabel}}."
+  :::
+
+  ## Prove {beat: prove}
+  ::: accuse holder
+  question: "Who used the {{toolALabel}}?"
+  :::
+
+  ## Name {beat: name}
+  @card D6
+
+  ## Carry {beat: carry}
+  @carry "Use a quick table when three people own three different items."
+instances:
+  - id: SIDE-D6-SCHOOL
+    params:
+      title: "Side Case: Art Table Grid"
+      order: 111
+      setting: school
+      scene: classroom
+      toolA: brush
+      toolB: glue
+      toolC: ruler
+      toolALabel: Brush
+      toolBLabel: Glue
+      toolCLabel: Ruler
+  - id: SIDE-D6-KITCHEN
+    params:
+      title: "Side Case: Baking Bench Grid"
+      order: 112
+      setting: kitchen
+      scene: home-kitchen
+      toolA: whisk
+      toolB: ladle
+      toolC: scoop
+      toolALabel: Whisk
+      toolBLabel: Ladle
+      toolCLabel: Scoop

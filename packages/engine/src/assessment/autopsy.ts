@@ -15,6 +15,7 @@ import {
   type PlayEvent,
 } from "@dc/core";
 import { resolveExpectedSurvivors } from "./proofCheck.js";
+import { isAssessmentEvent, segmentCaseRuns } from "./eventFilters.js";
 
 export type ClueAuditStatus = "used_in_proof" | "over_relied" | "ignored" | "not_needed";
 
@@ -57,6 +58,8 @@ export interface ReasoningAutopsy {
   profileId: string;
   steps: ReplayStepSummary[];
   clueAudit: ClueAuditItem[];
+  checkpoints: string[];
+  engineErrorCount: number;
   watsonInterceptCount: number;
   wrongAccuseCount: number;
   watsonRatings: WatsonRatingEntry[];
@@ -67,17 +70,6 @@ export interface ReplayPlaythroughOptions {
   profileId?: string;
 }
 
-function compareTimestampThenIndex(
-  a: { ev: PlayEvent; idx: number },
-  b: { ev: PlayEvent; idx: number }
-): number {
-  const ta = Date.parse(a.ev.timestamp);
-  const tb = Date.parse(b.ev.timestamp);
-  const va = Number.isFinite(ta) ? ta : -Infinity;
-  const vb = Number.isFinite(tb) ? tb : -Infinity;
-  return va - vb || a.idx - b.idx;
-}
-
 function sliceLatestRunEvents(
   program: CaseProgramV1,
   events: readonly PlayEvent[],
@@ -85,32 +77,15 @@ function sliceLatestRunEvents(
 ): { profileId: string; latestRunEvents: PlayEvent[] } {
   const matchingCase = events.filter((ev) => ev.caseId === program.header.id);
   const targetProfile = profileId ?? matchingCase[0]?.profileId ?? "default";
-  const ordered = matchingCase
-    .filter((ev) => ev.profileId === targetProfile)
-    .map((ev, idx) => ({ ev, idx }))
-    .sort(compareTimestampThenIndex)
-    .map((x) => x.ev);
-
-  if (ordered.length === 0) {
+  const profileEvents = matchingCase.filter((ev) => ev.profileId === targetProfile);
+  if (profileEvents.length === 0) {
     return { profileId: targetProfile, latestRunEvents: [] };
   }
-
-  // Segment runs when any step restarts with attempts <= previously observed attempts
-  let runStart = 0;
-  const stepMaxAttempts = new Map<string, number>();
-  ordered.forEach((ev, idx) => {
-    if (ev.eventKind === "watson_coplay") return;
-    const prevAttempts = stepMaxAttempts.get(ev.stepId);
-    if (prevAttempts !== undefined && ev.attempts <= prevAttempts) {
-      runStart = idx;
-      stepMaxAttempts.clear();
-    }
-    stepMaxAttempts.set(ev.stepId, Math.max(stepMaxAttempts.get(ev.stepId) ?? 0, ev.attempts));
-  });
-
+  const runs = segmentCaseRuns(profileEvents);
+  const latest = runs[runs.length - 1];
   return {
     profileId: targetProfile,
-    latestRunEvents: ordered.slice(runStart),
+    latestRunEvents: latest ? latest.events : [],
   };
 }
 
@@ -242,7 +217,7 @@ export function replayPlaythrough(
   const grouped = new Map<string, PlayEvent[]>();
 
   for (const ev of latestRunEvents) {
-    if (ev.eventKind === "watson_coplay") continue;
+    if (!isAssessmentEvent(ev)) continue;
     const key = `${ev.pc}:${ev.stepId}`;
     const bucket = grouped.get(key) ?? [];
     bucket.push(ev);
@@ -306,6 +281,8 @@ export function buildReasoningAutopsy(
   const steps = replayPlaythrough(program, latestRunEvents, { profileId });
 
   const watsonRatingByStep = new Map<string, WatsonRatingEntry>();
+  const checkpoints: string[] = [];
+  let engineErrorCount = 0;
   let watsonInterceptCount = 0;
   let wrongAccuseCount = 0;
   let totalDurationMs = 0;
@@ -319,10 +296,19 @@ export function buildReasoningAutopsy(
       });
       continue;
     }
+    if (ev.eventKind === "checkpoint") {
+      checkpoints.push(ev.stepId);
+      continue;
+    }
+    if (ev.eventKind === "engine_error") {
+      engineErrorCount += 1;
+      continue;
+    }
+    if (!isAssessmentEvent(ev)) continue;
     totalDurationMs += ev.durationMs;
     if (ev.proofStatus === "right_unproved") watsonInterceptCount += 1;
     if (ev.proofStatus === "wrong" && ev.status === "wrong") wrongAccuseCount += 1;
-    if (ev.watsonRating && ev.eventKind !== "watson_coplay") {
+    if (ev.watsonRating) {
       watsonRatingByStep.set(ev.stepId, {
         stepId: ev.stepId,
         rating: ev.watsonRating,
@@ -436,6 +422,8 @@ export function buildReasoningAutopsy(
     profileId,
     steps,
     clueAudit,
+    checkpoints,
+    engineErrorCount,
     watsonInterceptCount,
     wrongAccuseCount,
     watsonRatings,

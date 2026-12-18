@@ -1,0 +1,116 @@
+schemaVersion: 1
+id: side-f2-d2-sets
+description: "Side practice for F2 (Two clues together) and D2 (All, some, none)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [F2, D2]
+  assesses: [F2.R1.a, D2.R1.a]
+  minutes: 8
+  cast: [watson, ali, mei, leo]
+  world:
+    people:
+      ali: { stripe: gold, team: helper }
+      mei: { stripe: silver, team: baker }
+      leo: { stripe: gold, team: {{targetTeam}} }
+    shown: [people.stripe]
+    unknown:
+      captain: { one_of: people }
+    truth:
+      captain: leo
+  clues:
+    K1:
+      text: "Only the {{targetTeam}} with a gold stripe holds the folder."
+      source: saw
+      by: watson
+      logic: "captain.team = '{{targetTeam}}'"
+    K2:
+      text: "Roster: Ali (helper), Mei (baker), Leo ({{targetTeam}})."
+      source: document
+      reveals: [people.team]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Sort overlapping traits and group rules cleanly!
+
+  ## Model {beat: model}
+  @demo trait-venn item 1
+  WATSON: Watch both traits before picking a circle.
+
+  ## Try {beat: try}
+  @clue K1
+  ::: interact venn trait-venn
+  pattern: F2-P1
+  assesses: [F2.R1.a]
+  prompt: "Sort each item by Gold stripe and Captain badge."
+  circles:
+    - { id: gold, label: Gold stripe }
+    - { id: badge, label: Captain badge }
+  items:
+    - text: "Captain pack: gold stripe and captain badge"
+      answer: badge+gold
+      traps: { gold: F2-T1, badge: F2-T1, neither: F2-T2 }
+    - text: "Ali's coat: gold stripe and helper pin"
+      answer: gold
+      traps: { badge+gold: F2-T1, badge: F2-T1, neither: F2-T2 }
+    - text: "Silver bell with captain badge"
+      answer: badge
+      traps: { badge+gold: F2-T1, gold: F2-T1, neither: F2-T2 }
+  hints:
+    - "Check both Gold stripe and Captain badge on each card."
+    - "Only items with BOTH traits sit in the middle overlap."
+  :::
+  ::: interact venn rule-venn
+  pattern: D2-P1
+  assesses: [D2.R1.a]
+  prompt: "All {{targetTeam}} wear pins. Helpers can wear pins too. Sort Ali and Leo."
+  circles:
+    - { id: pin, label: Wears pin }
+    - { id: lead, label: Leader team }
+  items:
+    - text: "Ali (Helper with pin)"
+      answer: pin
+      traps: { lead+pin: D2-T1, lead: D2-T1, neither: D2-T2 }
+    - text: "Leo (Leader with pin)"
+      answer: lead+pin
+      traps: { pin: D2-T2, lead: D2-T2, neither: D2-T2 }
+  hints:
+    - "Wearing a pin alone does not prove someone leads the team."
+    - "Put Ali in Wears pin only, and Leo in Both circles."
+  :::
+
+  ## Prove {beat: prove}
+  @clue K2
+  ::: accuse captain
+  question: "Who holds the {{targetTeam}} folder?"
+  :::
+
+  ## Name {beat: name}
+  @card F2
+  @card D2
+
+  ## Carry {beat: carry}
+  @carry "Check both groups before deciding who belongs inside."
+instances:
+  - id: SIDE-F2-D2-SCHOOL
+    params:
+      title: "Side Case: Hall Pins"
+      order: 105
+      setting: school
+      scene: classroom
+      targetTeam: monitor
+  - id: SIDE-F2-D2-KITCHEN
+    params:
+      title: "Side Case: Pantry Badges"
+      order: 106
+      setting: kitchen
+      scene: home-kitchen
+      targetTeam: lead

@@ -1,7 +1,6 @@
-import fs from "node:fs";
-import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { CaseProgramV1Schema, getTeachingPolicy, type CaseProgramV1 } from "@dc/core";
+import { beforeAll, describe, expect, it } from "vitest";
+import { getTeachingPolicy, type CaseProgramV1 } from "@dc/core";
+import { loadCase1ProgramAsync } from "../testHelpers/loadPrograms.js";
 import {
   ENGINE_VERSION,
   initVM,
@@ -9,15 +8,16 @@ import {
   reduceVM,
 } from "./stepVm.js";
 
+let cachedCase1: CaseProgramV1;
+
 function loadCase1Program(): CaseProgramV1 {
-  const filePath = path.resolve(
-    __dirname,
-    "../../../../dist/packs/cb1-airport/cb1-01-lost-boarding-pass.case.json"
-  );
-  return CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(filePath, "utf8")));
+  return cachedCase1;
 }
 
 describe("Pure Step VM (stepVm)", () => {
+  beforeAll(async () => {
+    cachedCase1 = await loadCase1ProgramAsync();
+  });
   it("checks SemVer compatibility ranges cleanly", () => {
     expect(isEngineVersionCompatible("^0.1.0", ENGINE_VERSION)).toBe(true);
     expect(isEngineVersionCompatible("^0.2.0", ENGINE_VERSION)).toBe(false);
@@ -131,14 +131,17 @@ describe("Pure Step VM (stepVm)", () => {
       (state.interactionState?.draft as { assignments: Record<number, string> }).assignments[0]
     ).toBe("saw");
 
-    // Safe recovery lands on start of current beat ("try")
-    state = reduceVM(state, { type: "RECOVER_TO_SAFE_PC" }, program, policy).state;
-    expect(program.sourceMap[String(state.pc)]?.beat).toBe("try");
-
     // Replay last interaction restarts cleanly on bumble-statement
     state = reduceVM(state, { type: "REPLAY_LAST_INTERACTION" }, program, policy).state;
     expect(state.interactionState?.stepId).toBe("bumble-statement");
     expect(state.interactionState?.hintsUsed).toBe(0);
+
+    // Forward safe recovery skips PAST the crashing interaction/beat and logs engine_error (EN-20)
+    const recRes = reduceVM(state, { type: "RECOVER_TO_SAFE_PC" }, program, policy);
+    state = recRes.state;
+    expect(recRes.effects.some((e) => e.type === "EMIT_EVENT" && e.event.eventKind === "engine_error")).toBe(true);
+    expect(state.interactionState?.stepId).not.toBe("bumble-statement");
+    expect(program.sourceMap[String(state.pc)]?.beat).toBe("prove");
 
     // JUMP_TO_LABEL across beats updates safeReturnPc properly (EN-20)
     const proveLabelPc = program.labels["__retry_passengers"]!;
@@ -188,7 +191,7 @@ describe("Pure Step VM (stepVm)", () => {
     expect(okRes.state.lastResult?.status).toBe("correct");
     expect(okRes.state.reputationStars).toBe(3);
 
-    // Once both K1 and K2 are unlocked, "cant_tell" is wrong and costs 1 star
+    // Once both K1 and K2 are unlocked, "cant_tell" is wrong, logs trap D1-T1, and costs 1 star
     const wrongRes = reduceVM(
       { ...cantTellState, tools: { ...cantTellState.tools, clues: ["K1", "K2"] } },
       { type: "SUBMIT_ACCUSE", answer: "cant_tell", attachedClues: ["K1", "K2"] },
@@ -196,7 +199,40 @@ describe("Pure Step VM (stepVm)", () => {
       policy
     );
     expect(wrongRes.state.lastResult?.status).toBe("wrong");
+    expect(wrongRes.state.lastResult?.traps).toEqual(["D1-T1"]);
     expect(wrongRes.state.reputationStars).toBe(2);
+
+    // Wrong eliminate@1 submission emits resolved D1 traps (never empty [])
+    const elimPc = program.program.findIndex((i) => i.op === "interact" && i.component === "eliminate@1");
+    expect(elimPc).toBeGreaterThan(-1);
+    const elimBase = initVM({ profileId: "chris", program, policy }).state;
+    const elimRes = reduceVM(
+      {
+        ...elimBase,
+        pc: elimPc,
+        tools: { ...elimBase.tools, clues: ["K1", "K2"] },
+        interactionState: {
+          stepId: "passengers",
+          attempts: 0,
+          hintsUsed: 0,
+          draft: { eliminated: ["mei"] },
+          workedIndices: [],
+          wrongIndices: [],
+          activeHintKey: null,
+          activeHintWorkedNote: null,
+          watsonIntercepted: false,
+        },
+      },
+      {
+        type: "SUBMIT_INTERACTION",
+        result: { status: "wrong", traps: [], answer: { eliminated: ["mei"] }, attempts: 1, hintsUsed: 0, durationMs: 200 },
+      },
+      program,
+      policy
+    );
+    expect(elimRes.state.lastResult?.traps.length).toBeGreaterThan(0);
+    expect(elimRes.state.lastResult?.traps).toContain("D1-T2");
+    expect(elimRes.state.lastResult?.traps).toContain("D1-T1");
   });
 
   it("initializes drafts, applies Level-3 @worked-item hints, and evaluates all 5 M2 components", () => {

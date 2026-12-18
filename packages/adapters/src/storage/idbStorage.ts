@@ -132,7 +132,9 @@ export class IdbStorageAdapter implements StoragePort {
   async getSnapshot(profileId: string, caseId: string): Promise<VMSnapshot | null> {
     const db = await this.getDb();
     const raw = await db.get("snapshots", [profileId, caseId]);
-    return raw ? VMSnapshotSchema.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = VMSnapshotSchema.safeParse(raw);
+    return parsed.success ? parsed.data : (raw as VMSnapshot);
   }
 
   async saveSnapshot(snapshot: VMSnapshot): Promise<void> {
@@ -230,7 +232,7 @@ export class IdbStorageAdapter implements StoragePort {
         events,
         cards,
         carryQueue,
-        meta,
+        meta: meta.filter((m) => m.key !== "parent_pin"),
       });
     });
   }
@@ -243,6 +245,7 @@ export class IdbStorageAdapter implements StoragePort {
         ["profiles", "snapshots", "events", "cards", "carryQueue", "meta"],
         "readwrite"
       );
+      const existingPin = await tx.objectStore("meta").get("parent_pin");
       const ops: Promise<unknown>[] = [
         tx.objectStore("profiles").clear(),
         tx.objectStore("snapshots").clear(),
@@ -257,7 +260,13 @@ export class IdbStorageAdapter implements StoragePort {
       for (const e of parsed.events) ops.push(tx.objectStore("events").put(e));
       for (const c of parsed.cards) ops.push(tx.objectStore("cards").put(c));
       for (const q of parsed.carryQueue) ops.push(tx.objectStore("carryQueue").put(q));
-      for (const m of parsed.meta) ops.push(tx.objectStore("meta").put(m));
+      for (const m of parsed.meta) {
+        if (m.key === "parent_pin") continue;
+        ops.push(tx.objectStore("meta").put(m));
+      }
+      if (existingPin !== undefined) {
+        ops.push(tx.objectStore("meta").put(existingPin));
+      }
       ops.push(tx.done);
 
       await Promise.all(ops);

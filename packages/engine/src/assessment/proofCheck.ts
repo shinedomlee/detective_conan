@@ -445,7 +445,7 @@ export function evaluateLink(
   const seenTraps = new Set<string>();
 
   for (const edgeKey of extraEdgeKeys) {
-    const trapTag = config.traps?.[edgeKey];
+    const trapTag = config.traps?.[edgeKey] ?? config.wrongEdgeTrap;
     if (trapTag && !seenTraps.has(trapTag)) {
       seenTraps.add(trapTag);
       traps.push(trapTag);
@@ -458,6 +458,9 @@ export function evaluateLink(
   }
 
   const isCorrect = missingSolutionIndices.length === 0 && extraCount === 0;
+  if (!isCorrect && traps.length === 0 && config.wrongEdgeTrap) {
+    traps.push(config.wrongEdgeTrap);
+  }
   return {
     complete: true,
     status: isCorrect ? "correct" : "wrong",
@@ -651,6 +654,34 @@ export function evaluateEliminate(
     survivors,
     wrongIds,
   };
+}
+
+/**
+ * Resolves unit trap IDs for an `eliminate@1` wrong submission (`CC-05`, `D1-T1`/`D1-T2`).
+ */
+export function resolveEliminateTraps(
+  config: CompiledEliminateConfig,
+  world: CompiledWorld,
+  eliminatedIds: readonly string[],
+  wrongIds: readonly string[]
+): string[] {
+  if (wrongIds.length === 0) return [];
+  const eliminatedSet = new Set(eliminatedIds);
+  const traps: string[] = [];
+  const seen = new Set<string>();
+  for (const id of wrongIds) {
+    const specific = config.traps?.[id];
+    const resolved =
+      specific ??
+      (eliminatedSet.has(id)
+        ? (config.wrongEliminateTrap ?? "D1-T2")
+        : (config.missedEliminateTrap ?? "D1-T1"));
+    if (resolved && !seen.has(resolved)) {
+      seen.add(resolved);
+      traps.push(resolved);
+    }
+  }
+  return traps;
 }
 
 /**

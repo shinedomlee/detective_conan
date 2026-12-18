@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { CompiledSupposeConfigSchema, type CompiledSupposeConfig } from "@dc/core";
 import { evaluateSuppose } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
+import { t } from "../../i18n/uiStrings.js";
 
 function parseSupposeDraft(
   config: CompiledSupposeConfig,
@@ -79,7 +80,7 @@ export const SupposeComponent: React.FC<ComponentHostProps<CompiledSupposeConfig
   const handleSubmit = () => {
     const res = evaluateSuppose(config, selectedId, workedIndices);
     if (!res.complete) {
-      const msg = "Pick which statement stays consistent with the clues.";
+      const msg = t("suppose.pickMissing");
       setValidationMsg(msg);
       speak(msg);
       return;
@@ -100,7 +101,7 @@ export const SupposeComponent: React.FC<ComponentHostProps<CompiledSupposeConfig
         config.promptKey ? (
           <h3 style={{ margin: 0, fontWeight: 800, fontSize: "1.02rem" }}>{resolveText(config.promptKey)}</h3>
         ) : (
-          <h3 style={{ margin: 0, fontWeight: 800, fontSize: "1.02rem" }}>Test each story — which one avoids a contradiction?</h3>
+          <h3 style={{ margin: 0, fontWeight: 800, fontSize: "1.02rem" }}>{t("suppose.defaultPrompt")}</h3>
         )
       )}
 
@@ -129,19 +130,19 @@ export const SupposeComponent: React.FC<ComponentHostProps<CompiledSupposeConfig
                 <div>
                   <div style={{ fontSize: "0.78rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
                     <span style={{ fontWeight: 800 }}>{speakerName}</span>
-                    {isClashing && <span className="pill-badge pill-badge--crimson" style={{ marginLeft: "0.5rem" }}>CLASH!</span>}
-                    {isTesting && <span className="pill-badge pill-badge--amber" style={{ marginLeft: "0.5rem" }}>Supposing true</span>}
+                    {isClashing && <span className="pill-badge pill-badge--crimson" style={{ marginLeft: "0.5rem" }}>{t("suppose.clash")}</span>}
+                    {isTesting && <span className="pill-badge pill-badge--amber" style={{ marginLeft: "0.5rem" }}>{t("suppose.testing")}</span>}
                     {mode === "review" && st.id === config.answer && (
-                      <span className="pill-badge pill-badge--emerald" style={{ marginLeft: "0.5rem" }}>Consistent (Correct)</span>
+                      <span className="pill-badge pill-badge--emerald" style={{ marginLeft: "0.5rem" }}>{t("suppose.correctBadge")}</span>
                     )}
                     {mode === "review" && isPicked && st.id !== config.answer && (
-                      <span className="pill-badge pill-badge--crimson" style={{ marginLeft: "0.5rem" }}>Your Pick</span>
+                      <span className="pill-badge pill-badge--crimson" style={{ marginLeft: "0.5rem" }}>{t("suppose.yourPick")}</span>
                     )}
                   </div>
                   <p style={{ margin: "0.25rem 0 0", fontWeight: 700 }}>&ldquo;{text}&rdquo;</p>
                 </div>
                 <button type="button" className="control-btn" aria-label={`Read aloud: ${speakerName} says ${text}`} onClick={() => speak(`${speakerName} says: ${text}`)}>
-                  Read
+                  {t("common.read")}
                 </button>
               </div>
 
@@ -157,7 +158,7 @@ export const SupposeComponent: React.FC<ComponentHostProps<CompiledSupposeConfig
                   }}
                   onClick={() => setTestingId(isTesting ? null : st.id)}
                 >
-                  {isTesting ? "Stop testing" : "Suppose True (check clashes)"}
+                  {isTesting ? t("suppose.stopTesting") : t("suppose.supposeTrue")}
                 </button>
                 <button
                   type="button"

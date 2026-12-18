@@ -15,6 +15,7 @@ Companion to the *Detective Conan — Logic & Reasoning Curriculum* doc and `con
 | D4 | If–then rules | Conditional reasoning & valid moves | R1 | 6 The Feather Rule |
 | D5 | Truth and lies | Contradiction & supposing a claim true | R1 | 7 Three Witnesses |
 | D6 | Grids and cases | Multi-clue logic grids & case splitting | R1 | 4 The Cockpit Key |
+| D7 | Chained rules | Hypothetical syllogism | R2 | Rank 2 preview |
 
 ---
 
@@ -135,3 +136,23 @@ Companion to the *Detective Conan — Logic & Reasoning Curriculum* doc and `con
 | ID | Name | Component |
 |---|---|---|
 | D6-P1 | Suspect-trait deduction grid | `grid@1` |
+
+---
+
+## D7 Chained rules
+
+### Objectives
+| ID | Rank | The player can… |
+|---|---|---|
+| D7.R2.a | R2 | Chain two if-then rules safely without reversing arrows or skipping links |
+
+### Traps
+| Tag | Trap | Example of the wrong answer |
+|---|---|---|
+| D7-T1 | Reversed rule chain | Jumps backward from an end effect through an if-then chain |
+| D7-T2 | Skipped middle link | Connects start to end while ignoring the connecting rule |
+
+### Patterns
+| ID | Name | Component |
+|---|---|---|
+| D7-P1 | Chained rule match | `choose@1` |

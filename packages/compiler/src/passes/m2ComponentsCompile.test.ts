@@ -84,7 +84,12 @@ items:
   - text: "Both clues"
     answer: gate+red
     traps:
+      gate: F2-T1
+      red: F2-T1
       neither: F2-T1
+hints:
+  - "Check both traits carefully."
+  - "Put Both clues inside the overlap."
 :::
 
 ::: interact segment seg_step
@@ -96,6 +101,9 @@ items:
     splitAfter: 0
     traps:
       "1": F3-T1
+hints:
+  - "Keep clause 1 intact."
+  - "Split right after 'Left bag,'."
 :::
 
 ::: interact timeline tl_step
@@ -110,6 +118,9 @@ events:
     position: 1
     traps:
       "0": F4-T1
+hints:
+  - "Compare event timestamps."
+  - "Place Second check after First check."
 :::
 
 ::: interact grid grid_step
@@ -125,6 +136,10 @@ solution:
   mei: g7
 traps:
   "ali:g7": D1-T1
+  "mei:b2": D1-T1
+hints:
+  - "Check the gate roster."
+  - "Ali matches B2 and Mei matches G7."
 :::
 
 ::: interact suppose sup_step
@@ -141,6 +156,9 @@ statements:
 answer: s2
 traps:
   s1: D1-T2
+hints:
+  - "Suppose Ali true and check Clue K1."
+  - "Only Mei fits G7 cleanly."
 :::
 
 ## Prove {beat: prove}

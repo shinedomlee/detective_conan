@@ -3,6 +3,7 @@ import {
   ClassifyConfigSchema,
   COMPONENT_SCHEMAS,
   EliminateConfigSchema,
+  getVennRegionIds,
   isKnownComponentId,
   parseClueLogic,
   parseVmCondition,
@@ -674,6 +675,16 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
         }
       }
     }
+    if (fm.kind !== "check" && hints.length < 2) {
+      diagnostics.push({
+        code: "CC-02",
+        severity: "error",
+        file,
+        line: node.span.line,
+        column: node.span.column,
+        message: `Interaction '${id}' must define at least 2 progressive hints before the worked example (TA-02).`,
+      });
+    }
 
     // Strip meta fields before component schema validation
     const configCandidate: Record<string, unknown> = {
@@ -820,61 +831,259 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
         }
       };
 
-      if (
-        componentId === "grid@1" ||
-        componentId === "suppose@1" ||
-        componentId === "choose@1" ||
-        componentId === "link@1" ||
-        componentId === "probe@1"
-      ) {
+      const checkMissingTrap = (
+        resolvedTrap: string | undefined,
+        missingMessage: string,
+        label: string
+      ): string | undefined => {
+        if (!resolvedTrap) {
+          diagnostics.push({
+            code: "CC-05",
+            severity: "error",
+            file,
+            line: node.span.line,
+            column: node.span.column,
+            message: missingMessage,
+          });
+          return undefined;
+        }
+        validateTrapRef(resolvedTrap, label);
+        return resolvedTrap;
+      };
+
+      if (componentId === "grid@1") {
+        const rows = (validatedConfig["rows"] as Array<{ id: string }>) ?? [];
+        const cols = (validatedConfig["cols"] as Array<{ id: string }>) ?? [];
+        const solution = (validatedConfig["solution"] as Record<string, string>) ?? {};
+        const givens = new Set(
+          ((validatedConfig["givens"] as Array<{ row: string; col: string }> | undefined) ?? []).map(
+            (g) => `${g.row}:${g.col}`
+          )
+        );
+        const traps = { ...((validatedConfig["traps"] as Record<string, string> | undefined) ?? {}) };
+        for (const r of rows) {
+          for (const c of cols) {
+            if (solution[r.id] === c.id) continue;
+            const key = `${r.id}:${c.id}`;
+            if (givens.has(key)) continue;
+            checkMissingTrap(
+              traps[key],
+              `grid@1 '${id}' wrong cell '${key}' has no trap tag in 'traps' (CC-05).`,
+              `traps.${key}`
+            );
+          }
+        }
+      } else if (componentId === "suppose@1") {
+        const statements = (validatedConfig["statements"] as Array<{ id: string }>) ?? [];
+        const answer = String(validatedConfig["answer"] ?? "");
+        const traps = (validatedConfig["traps"] as Record<string, string> | undefined) ?? {};
+        for (const st of statements) {
+          if (st.id === answer) continue;
+          checkMissingTrap(
+            traps[st.id],
+            `suppose@1 '${id}' wrong statement '${st.id}' has no trap tag in 'traps' (CC-05).`,
+            `traps.${st.id}`
+          );
+        }
+      } else if (componentId === "choose@1") {
+        const options = (validatedConfig["options"] as Array<{ id: string }>) ?? [];
+        const answer = String(validatedConfig["answer"] ?? "");
+        const traps = (validatedConfig["traps"] as Record<string, string> | undefined) ?? {};
+        for (const opt of options) {
+          if (opt.id === answer) continue;
+          checkMissingTrap(
+            traps[opt.id],
+            `choose@1 '${id}' wrong option '${opt.id}' has no trap tag in 'traps' (CC-05).`,
+            `traps.${opt.id}`
+          );
+        }
+        const validSupportClues = validatedConfig["validSupportClues"] as string[] | undefined;
+        const wrongClueTrap = validatedConfig["wrongClueTrap"];
+        if (Array.isArray(validSupportClues) && validSupportClues.length > 0) {
+          if (typeof wrongClueTrap === "string") {
+            validateTrapRef(wrongClueTrap, "wrongClueTrap", true);
+          } else {
+            diagnostics.push({
+              code: "CC-05",
+              severity: "error",
+              file,
+              line: node.span.line,
+              column: node.span.column,
+              message: `choose@1 '${id}' defines 'validSupportClues' without a 'wrongClueTrap' tag (CC-05).`,
+            });
+          }
+        } else if (typeof wrongClueTrap === "string") {
+          validateTrapRef(wrongClueTrap, "wrongClueTrap", false);
+        }
+        const hasInlineEvidence = Array.isArray(validatedConfig["evidence"]);
+        if (validSupportClues && !hasInlineEvidence) {
+          for (const clueId of validSupportClues) {
+            if (!clueMap[clueId]) {
+              diagnostics.push({
+                code: "CC-03",
+                severity: "error",
+                file,
+                line: node.span.line,
+                column: node.span.column,
+                message: `choose@1 '${id}' validSupportClues references unknown clue '${clueId}'.`,
+              });
+            }
+          }
+        }
+      } else if (componentId === "link@1") {
+        const nodesList = (validatedConfig["nodes"] as Array<{ id: string }>) ?? [];
+        const solution = (validatedConfig["solution"] as Array<{ from: string; to: string }>) ?? [];
         const traps = (validatedConfig["traps"] as Record<string, string> | undefined) ?? {};
         for (const trapId of Object.values(traps)) {
           validateTrapRef(trapId, "traps");
         }
-        if (componentId === "choose@1") {
-          const validSupportClues = validatedConfig["validSupportClues"] as string[] | undefined;
-          const wrongClueTrap = validatedConfig["wrongClueTrap"];
-          if (typeof wrongClueTrap === "string") {
-            validateTrapRef(
-              wrongClueTrap,
-              "wrongClueTrap",
-              Array.isArray(validSupportClues) && validSupportClues.length > 0
-            );
-          }
-          const hasInlineEvidence = Array.isArray(validatedConfig["evidence"]);
-          if (validSupportClues && !hasInlineEvidence) {
-            for (const clueId of validSupportClues) {
-              if (!clueMap[clueId]) {
-                diagnostics.push({
-                  code: "CC-03",
-                  severity: "error",
-                  file,
-                  line: node.span.line,
-                  column: node.span.column,
-                  message: `choose@1 '${id}' validSupportClues references unknown clue '${clueId}'.`,
-                });
-              }
-            }
-          }
+        const wrongEdgeTrap = validatedConfig["wrongEdgeTrap"];
+        if (typeof wrongEdgeTrap === "string") {
+          validateTrapRef(wrongEdgeTrap, "wrongEdgeTrap");
         }
-        if (componentId === "probe@1") {
-          const unfairTestTrap = validatedConfig["unfairTestTrap"];
+        const totalPossibleEdges = nodesList.length * Math.max(0, nodesList.length - 1);
+        if (totalPossibleEdges > solution.length && typeof wrongEdgeTrap !== "string") {
+          diagnostics.push({
+            code: "CC-05",
+            severity: "error",
+            file,
+            line: node.span.line,
+            column: node.span.column,
+            message: `link@1 '${id}' must define 'wrongEdgeTrap' for unmapped wrong or incomplete edges (CC-05).`,
+          });
+        }
+      } else if (componentId === "probe@1") {
+        const conclusions = (validatedConfig["conclusions"] as Array<{ id: string }>) ?? [];
+        const answer = String(validatedConfig["answer"] ?? "");
+        const traps = (validatedConfig["traps"] as Record<string, string> | undefined) ?? {};
+        for (const conc of conclusions) {
+          if (conc.id === answer) continue;
+          checkMissingTrap(
+            traps[conc.id],
+            `probe@1 '${id}' wrong conclusion '${conc.id}' has no trap tag in 'traps' (CC-05).`,
+            `traps.${conc.id}`
+          );
+        }
+        const unfairTestTrap = validatedConfig["unfairTestTrap"];
+        if (validatedConfig["requireFairTest"] !== false) {
           if (typeof unfairTestTrap === "string") {
-            validateTrapRef(
-              unfairTestTrap,
-              "unfairTestTrap",
-              validatedConfig["requireFairTest"] !== false
+            validateTrapRef(unfairTestTrap, "unfairTestTrap", true);
+          } else {
+            diagnostics.push({
+              code: "CC-05",
+              severity: "error",
+              file,
+              line: node.span.line,
+              column: node.span.column,
+              message: `probe@1 '${id}' requires fair test without an 'unfairTestTrap' tag (CC-05).`,
+            });
+          }
+        } else if (typeof unfairTestTrap === "string") {
+          validateTrapRef(unfairTestTrap, "unfairTestTrap", false);
+        }
+      } else if (componentId === "venn@1") {
+        const circles = (validatedConfig["circles"] as Array<{ id: string }>) ?? [];
+        const regionIds = getVennRegionIds(circles.map((c) => c.id));
+        const items =
+          (validatedConfig["items"] as Array<{ answer: string; locked?: boolean; traps?: Record<string, string> }>) ??
+          [];
+        const updatedItems = items.map((item, itemIdx) => {
+          const mergedTraps = { ...(item.traps ?? {}) };
+          if (item.locked) {
+            for (const trapId of Object.values(mergedTraps)) {
+              validateTrapRef(trapId, `item ${itemIdx + 1}`, false);
+            }
+            return { ...item, traps: mergedTraps };
+          }
+          for (const reg of regionIds) {
+            if (reg === item.answer) continue;
+            const resolved = mergedTraps[reg] ?? patternDef?.defaultTraps?.[item.answer]?.[reg];
+            const ok = checkMissingTrap(
+              resolved,
+              `venn@1 '${id}' item ${itemIdx + 1} region '${reg}' (answer '${item.answer}') has no trap tag (CC-05).`,
+              `item ${itemIdx + 1}`
+            );
+            if (ok) mergedTraps[reg] = ok;
+          }
+          return { ...item, traps: mergedTraps };
+        });
+        validatedConfig = { ...validatedConfig, items: updatedItems };
+      } else if (componentId === "segment@1") {
+        const items =
+          (validatedConfig["items"] as Array<{
+            tokens: string[];
+            splitAfter: number;
+            locked?: boolean;
+            traps?: Record<string, string>;
+          }>) ?? [];
+        items.forEach((item, itemIdx) => {
+          if (item.locked) {
+            for (const trapId of Object.values(item.traps ?? {})) {
+              validateTrapRef(trapId, `item ${itemIdx + 1}`, false);
+            }
+            return;
+          }
+          for (let b = 0; b < item.tokens.length - 1; b += 1) {
+            if (b === item.splitAfter) continue;
+            const key = String(b);
+            checkMissingTrap(
+              item.traps?.[key],
+              `segment@1 '${id}' item ${itemIdx + 1} boundary '${key}' (answer '${item.splitAfter}') has no trap tag (CC-05).`,
+              `item ${itemIdx + 1}`
             );
           }
-        }
-      } else {
-        const arrayField = componentId === "timeline@1" ? "events" : "items";
-        const entries =
-          (validatedConfig[arrayField] as Array<{ locked?: boolean; traps?: Record<string, string> }>) ??
-          [];
-        entries.forEach((item, itemIdx) => {
-          for (const trapId of Object.values(item.traps ?? {})) {
-            validateTrapRef(trapId, `item ${itemIdx + 1}`, !item.locked);
+        });
+      } else if (componentId === "timeline@1") {
+        const events =
+          (validatedConfig["events"] as Array<{
+            id: string;
+            position: number;
+            locked?: boolean;
+            traps?: Record<string, string>;
+          }>) ?? [];
+        const slots = validatedConfig["slots"] as string[] | undefined;
+        const slotCount = Array.isArray(slots) ? slots.length : events.length;
+        events.forEach((ev, idx) => {
+          if (ev.locked) {
+            for (const trapId of Object.values(ev.traps ?? {})) {
+              validateTrapRef(trapId, `event ${idx + 1}`, false);
+            }
+            return;
+          }
+          for (let s = 0; s < slotCount; s += 1) {
+            if (s === ev.position) continue;
+            const key = String(s);
+            checkMissingTrap(
+              ev.traps?.[key],
+              `timeline@1 '${id}' event '${ev.id}' slot '${key}' (position ${ev.position}) has no trap tag (CC-05).`,
+              `event '${ev.id}'`
+            );
+          }
+        });
+      } else if (componentId === "meter@1") {
+        const stops = (validatedConfig["stops"] as Array<{ id: string }>) ?? [];
+        const items =
+          (validatedConfig["items"] as Array<{
+            answer: string;
+            acceptedStops?: string[];
+            locked?: boolean;
+            traps?: Record<string, string>;
+          }>) ?? [];
+        items.forEach((item, itemIdx) => {
+          if (item.locked) {
+            for (const trapId of Object.values(item.traps ?? {})) {
+              validateTrapRef(trapId, `item ${itemIdx + 1}`, false);
+            }
+            return;
+          }
+          const accepted = new Set([item.answer, ...(item.acceptedStops ?? [])]);
+          for (const stop of stops) {
+            if (accepted.has(stop.id)) continue;
+            checkMissingTrap(
+              item.traps?.[stop.id],
+              `meter@1 '${id}' item ${itemIdx + 1} stop '${stop.id}' (answer '${item.answer}') has no trap tag (CC-05).`,
+              `item ${itemIdx + 1}`
+            );
           }
         });
       }
@@ -906,6 +1115,25 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
           }
         }
       }
+      const wrongElimTrap = elimCfg.wrongEliminateTrap ?? "D1-T2";
+      const missedElimTrap = elimCfg.missedEliminateTrap ?? "D1-T1";
+      for (const tTag of [wrongElimTrap, missedElimTrap, ...Object.values(elimCfg.traps ?? {})]) {
+        if (!findUnitTrap(registries.curriculum, tTag)) {
+          diagnostics.push({
+            code: "CC-03",
+            severity: "error",
+            file,
+            line: node.span.line,
+            column: node.span.column,
+            message: `eliminate@1 '${id}' references unknown trap '${tTag}'.`,
+          });
+        }
+      }
+      validatedConfig = {
+        ...elimCfg,
+        wrongEliminateTrap: wrongElimTrap,
+        missedEliminateTrap: missedElimTrap,
+      };
     }
 
     linkedInteractions.set(id, {
@@ -1181,6 +1409,19 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
                 column: node.span.column,
                 message: `Invalid accuse@${node.unknown} config: ${issue.message}`,
               });
+            }
+          } else {
+            for (const tTag of [accuseCfg.data.wrongTrap, accuseCfg.data.unprovedTrap]) {
+              if (tTag && !findUnitTrap(registries.curriculum, tTag)) {
+                diagnostics.push({
+                  code: "CC-03",
+                  severity: "error",
+                  file,
+                  line: node.span.line,
+                  column: node.span.column,
+                  message: `accuse@${node.unknown} references unknown trap '${tTag}'.`,
+                });
+              }
             }
           }
           const occ = (accuseCounts.get(node.unknown) ?? 0) + 1;

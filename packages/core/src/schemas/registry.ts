@@ -157,7 +157,7 @@ export const CasebookManifestSchema = z.object({
   description: z.string().min(1).optional(),
   rank: RankSchema,
   setting: z.string().min(1),
-  kind: z.enum(["story", "check"]).optional(),
+  kind: z.enum(["story", "check", "side"]).optional(),
   cases: z.array(
     z.object({
       id: z.string().min(1),

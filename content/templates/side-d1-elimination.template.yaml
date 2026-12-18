@@ -6,7 +6,8 @@ template: |
   id: {{id}}
   version: "1.0.0"
   title: "{{title}}"
-  casebook: CB1-SIDE
+  casebook: SIDE-R1
+  kind: side
   order: {{order}}
   rank: R1
   setting: {{setting}}
@@ -49,6 +50,9 @@ template: |
   ::: interact eliminate board
   assesses: [D1.R1.a]
   cards: people
+  hints:
+    - "Read Clue K1 for the exact snack wrapper found."
+    - "Cross out Ali and Raj because their snacks do not match."
   :::
 
   ## Prove {beat: prove}

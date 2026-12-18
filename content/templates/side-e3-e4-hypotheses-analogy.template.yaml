@@ -1,0 +1,125 @@
+schemaVersion: 1
+id: side-e3-e4-hypotheses-analogy
+description: "Side practice for E3 (Best guess/rival stories) and E4 (Compare two setups)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [E3, E4]
+  assesses: [E3.R1.a, E4.R1.a]
+  minutes: 8
+  cast: [watson, ali, mei, sam]
+  world:
+    people:
+      ali: { coat: blue, bag: "{{bagWrong}}" }
+      mei: { coat: green, bag: "{{bagRight}}" }
+    shown: [people.coat]
+    unknown:
+      carrier: { one_of: people }
+    truth:
+      carrier: mei
+  clues:
+    K1:
+      text: "The missing jar came out of the {{bagRight}}."
+      source: saw
+      by: watson
+      logic: "carrier.bag = '{{bagRight}}'"
+    K2:
+      text: "Pack list: Ali brought {{bagWrong}}; Mei brought {{bagRight}}."
+      source: document
+      reveals: [people.bag]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Pick the story covering all clues and compare matched pairs!
+
+  ## Model {beat: model}
+  WATSON: Pick the hypothesis that explains every detail together.
+
+  ## Try {beat: try}
+  @clue K1
+  ::: interact choose story-choice
+  pattern: E3-P1
+  assesses: [E3.R1.a]
+  prompt: "Pick the story matching Clue K1 cleanly and attach Clue K1."
+  options:
+    - { id: h_right, text: "Someone packed the jar inside the {{bagRight}}." }
+    - { id: h_wrong, text: "The wind carried the heavy glass jar outside." }
+  answer: h_right
+  validSupportClues: [K1]
+  traps: { h_wrong: E3-T1 }
+  wrongClueTrap: E3-T2
+  hints:
+    - "Ask which explanation matches Clue K1 without inventing wild gusts."
+    - "Select the {{bagRight}} story and attach Clue K1."
+  :::
+  ::: interact probe pair-compare
+  pattern: E4-P1
+  assesses: [E4.R1.a]
+  prompt: "Keep Weight at Medium and change Seal to Tight to match our clues."
+  targetFactor: seal
+  factors:
+    - id: seal
+      label: Lid Seal
+      options:
+        - { id: loose, label: Loose }
+        - { id: tight, label: Tight }
+    - id: weight
+      label: Jar Weight
+      options:
+        - { id: medium, label: Medium }
+        - { id: heavy, label: Heavy }
+  baseline: { seal: loose, weight: medium }
+  baselineResult: "Water leaked out"
+  outcomes:
+    - when: { seal: tight, weight: medium }
+      result: "Stayed completely dry"
+  defaultResult: "Unclear (changed two factors)"
+  conclusions:
+    - { id: c_seal, text: "Tight seal kept the contents completely dry." }
+    - { id: c_weight, text: "Jar weight stopped the leak." }
+  answer: c_seal
+  requireFairTest: true
+  unfairTestTrap: E4-T1
+  traps: { c_weight: E4-T2 }
+  hints:
+    - "Hold Jar Weight on Medium so only Lid Seal changes."
+    - "Pick Tight seal, run test, then choose Tight seal kept contents dry."
+  :::
+
+  ## Prove {beat: prove}
+  @clue K2
+  ::: accuse carrier
+  question: "Who packed the jar inside the {{bagRight}}?"
+  :::
+
+  ## Name {beat: name}
+  @card E3
+  @card E4
+
+  ## Carry {beat: carry}
+  @carry "Compare two similar situations where only one key detail differs."
+instances:
+  - id: SIDE-E3-E4-AIRPORT
+    params:
+      title: "Side Case: Flight Cooler"
+      order: 115
+      setting: airport
+      scene: baggage-claim
+      bagRight: felt_tote
+      bagWrong: mesh_pack
+  - id: SIDE-E3-E4-KITCHEN
+    params:
+      title: "Side Case: Picnic Basket"
+      order: 116
+      setting: kitchen
+      scene: dining-table
+      bagRight: wicker_box
+      bagWrong: cloth_sack

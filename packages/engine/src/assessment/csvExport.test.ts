@@ -236,9 +236,45 @@ describe("CSV Export & Before/After Reasoning Check Comparison (PV-08, TA-13)", 
       }),
     ];
     const multiReport = computeBeforeAfterComparison(multiCasePack, curriculum, { profileId: "chris" });
+    expect(multiReport.valid).toBe(true);
     expect(multiReport.hasPre).toBe(true);
     expect(multiReport.hasPost).toBe(true);
     expect(multiReport.taughtAvgDelta).toBe(1);
     expect(multiReport.untaughtAvgDelta).toBe(0);
+  });
+
+  it("matches explicit -PRE/-POST IDs without faking POST on replayed PRE, and invalidates out-of-order runs", () => {
+    // 1) Replaying CHECK-R1-PRE later does not fabricate a POST result
+    const replayedPreOnly: PlayEvent[] = [
+      makeEv({ eventId: "p1", caseId: "CHECK-R1-PRE", stepId: "q1", status: "wrong", isCheckPack: true, timestamp: "2026-12-01T09:00:00Z" }),
+      makeEv({ eventId: "p2", caseId: "CHECK-R1-PRE", stepId: "q1", status: "correct", isCheckPack: true, timestamp: "2026-12-10T09:00:00Z" }),
+    ];
+    const preOnlyReport = computeBeforeAfterComparison(replayedPreOnly, curriculum, { profileId: "chris" });
+    expect(preOnlyReport.valid).toBe(true);
+    expect(preOnlyReport.hasPre).toBe(true);
+    expect(preOnlyReport.hasPost).toBe(false);
+    expect(preOnlyReport.taughtAvgDelta).toBeNull();
+
+    // 2) Story played BEFORE CHECK-R1-PRE marks comparison invalid and nulls deltas
+    const storyBeforePre: PlayEvent[] = [
+      makeEv({ eventId: "st1", caseId: "CB1-01", stepId: "s1", status: "correct", isCheckPack: false, timestamp: "2026-12-01T08:00:00Z" }),
+      makeEv({ eventId: "pre1", caseId: "CHECK-R1-PRE", stepId: "q1", status: "wrong", isCheckPack: true, timestamp: "2026-12-02T09:00:00Z" }),
+      makeEv({ eventId: "post1", caseId: "CHECK-R1-POST", stepId: "q1", status: "correct", isCheckPack: true, timestamp: "2026-12-10T09:00:00Z" }),
+    ];
+    const invalidStoryFirst = computeBeforeAfterComparison(storyBeforePre, curriculum, { profileId: "chris" });
+    expect(invalidStoryFirst.valid).toBe(false);
+    expect(invalidStoryFirst.invalidReason).toContain("before completing the Before Check");
+    expect(invalidStoryFirst.taughtAvgDelta).toBeNull();
+    expect(invalidStoryFirst.units[0]?.delta).toBeNull();
+
+    // 3) POST without PRE also marks comparison invalid
+    const postWithoutPre: PlayEvent[] = [
+      makeEv({ eventId: "post-only", caseId: "CHECK-R1-POST", stepId: "q1", status: "correct", isCheckPack: true, timestamp: "2026-12-10T09:00:00Z" }),
+    ];
+    const invalidPostOnly = computeBeforeAfterComparison(postWithoutPre, curriculum, { profileId: "chris" });
+    expect(invalidPostOnly.valid).toBe(false);
+    expect(invalidPostOnly.hasPre).toBe(false);
+    expect(invalidPostOnly.hasPost).toBe(true);
+    expect(invalidPostOnly.taughtAvgDelta).toBeNull();
   });
 });

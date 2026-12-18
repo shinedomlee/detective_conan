@@ -1,20 +1,27 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
+  getTeachingPolicy,
   type CarryItemRecord,
+  type PackManifest,
   type PlayEvent,
   type PlaytestNoteRecord,
   type Profile,
   type RuntimeRegistries,
+  type VMSnapshot,
 } from "@dc/core";
 import {
   computeBeforeAfterComparison,
   computeCalibration,
   computeTopTraps,
   computeUnitMastery,
+  isAssessmentEvent,
   recommendSideCases,
 } from "@dc/engine";
 import { isValidPinFormat } from "@dc/adapters";
 import { BackupControls } from "../shell/BackupControls.js";
+import type { CaseLockStatus } from "../welcome/caseCatalog.js";
+
+const MS_PER_WEEK = 7 * 86_400_000;
 
 type DashboardTab = "mastery" | "traps" | "check" | "history" | "settings";
 
@@ -34,11 +41,16 @@ export interface ParentDashboardProps {
   carryItems: readonly CarryItemRecord[];
   playtestNotes?: readonly PlaytestNoteRecord[];
   checkCases?: readonly { id: string; title: string }[];
+  allManifests?: readonly PackManifest[];
+  allCaseOptions?: readonly { id: string; title: string; version: string; packId: string }[];
+  snapshotsByCaseId?: Record<string, VMSnapshot>;
+  lockMap?: ReadonlyMap<string, CaseLockStatus>;
   onClose: () => void;
   onSwitchProfile: (profileId: string) => Promise<void>;
   onCreateProfile: (name: string, avatar: string) => Promise<void>;
   onSetReminderMinutes: (minutes: number) => void;
   onToggleWatsonCoPlay?: () => void;
+  onToggleUnlockAll?: () => void;
   onAddPlaytestNote?: (caseId: string, note: string) => Promise<void>;
   onExportCsv?: () => void;
   onLaunchCase?: (caseId: string) => void;
@@ -62,11 +74,16 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   carryItems,
   playtestNotes = [],
   checkCases = [],
+  allManifests = [],
+  allCaseOptions = [],
+  snapshotsByCaseId = {},
+  lockMap,
   onClose,
   onSwitchProfile,
   onCreateProfile,
   onSetReminderMinutes,
   onToggleWatsonCoPlay,
+  onToggleUnlockAll,
   onAddPlaytestNote,
   onExportCsv,
   onLaunchCase,
@@ -79,18 +96,21 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const [newName, setNewName] = useState("");
   const [newAvatar, setNewAvatar] = useState("watson");
   const [newPin, setNewPin] = useState("");
-  const [noteCaseId, setNoteCaseId] = useState("CB1-01");
+  const [noteCaseId, setNoteCaseId] = useState(allCaseOptions[0]?.id ?? "GENERAL");
   const [noteText, setNoteText] = useState("");
+  const [showAllCarry, setShowAllCarry] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const nowIso = useMemo(() => new Date().toISOString(), []);
+  const policy = useMemo(() => getTeachingPolicy(profile.rank), [profile.rank]);
   const masteryMap = useMemo(
     () =>
       computeUnitMastery(events, registries.curriculum, nowIso, {
         profileId: profile.id,
+        policy,
       }),
-    [events, nowIso, profile.id, registries.curriculum]
+    [events, nowIso, policy, profile.id, registries.curriculum]
   );
   const topTraps = useMemo(
     () => computeTopTraps(events, registries.curriculum, nowIso, 14, 3, profile.id),
@@ -100,6 +120,49 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
     () => recommendSideCases(masteryMap, topTraps, registries.curriculum),
     [masteryMap, registries.curriculum, topTraps]
   );
+  const sideCaseByUnit = useMemo(() => {
+    const map = new Map<string, { id: string; title: string; locked: boolean; lockReason?: string }>();
+    const sidePacks = allManifests.filter((m) => m.kind === "side");
+    const candidatesByUnit = new Map<
+      string,
+      Array<{ id: string; title: string; locked: boolean; lockReason?: string; unsolved: boolean; newSetting: boolean }>
+    >();
+    for (const pack of sidePacks) {
+      for (const c of pack.cases) {
+        const lockInfo = lockMap?.get(c.id);
+        const unsolved = snapshotsByCaseId[c.id]?.completed !== true;
+        for (const u of c.units ?? []) {
+          const solvedSettings = new Set(masteryMap[u]?.distinctSettings ?? []);
+          const list = candidatesByUnit.get(u) ?? [];
+          list.push({
+            id: c.id,
+            title: c.title ?? c.id,
+            locked: lockInfo?.locked ?? false,
+            ...(lockInfo?.reason !== undefined ? { lockReason: lockInfo.reason } : {}),
+            unsolved,
+            newSetting: !solvedSettings.has(pack.setting),
+          });
+          candidatesByUnit.set(u, list);
+        }
+      }
+    }
+    for (const [u, list] of candidatesByUnit) {
+      const best =
+        list.find((x) => !x.locked && x.unsolved && x.newSetting) ??
+        list.find((x) => !x.locked && x.unsolved) ??
+        list.find((x) => !x.locked) ??
+        list[0];
+      if (best) {
+        map.set(u, {
+          id: best.id,
+          title: best.title,
+          locked: best.locked,
+          ...(best.lockReason !== undefined ? { lockReason: best.lockReason } : {}),
+        });
+      }
+    }
+    return map;
+  }, [allManifests, lockMap, masteryMap, snapshotsByCaseId]);
   const calibration = useMemo(
     () => computeCalibration(events, { profileId: profile.id }),
     [events, profile.id]
@@ -112,6 +175,14 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
     () => playtestNotes.filter((n) => n.profileId === profile.id).slice().reverse(),
     [playtestNotes, profile.id]
   );
+  const weeklyCarryItems = useMemo(() => {
+    if (showAllCarry) return carryItems;
+    const cutoff = Date.now() - MS_PER_WEEK;
+    return carryItems.filter((item) => {
+      const ts = Date.parse(item.shownAt);
+      return Number.isFinite(ts) && ts >= cutoff;
+    });
+  }, [carryItems, showAllCarry]);
 
   const handleNoteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,7 +248,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
     }
   };
 
-  const recentEvents = [...events].reverse().slice(0, 40);
+  const recentEvents = [...events].filter(isAssessmentEvent).reverse().slice(0, 40);
 
   return (
     <div className="app-shell" data-testid="parent-dashboard">
@@ -242,7 +313,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                       {unit.formalName}
                     </div>
                     <div style={{ fontSize: "0.82rem", fontWeight: 700 }}>
-                      Clean solves: {m?.cleanSolveCount ?? 0}/3 · Settings: {m?.distinctSettings.length ?? 0}/2 · Span: {m?.spanDays ?? 0}d
+                      Clean solves: {m?.cleanSolveCount ?? 0}/{policy.masteryCriteria.minSolves} · Settings:{" "}
+                      {m?.distinctSettings.length ?? 0}/{policy.masteryCriteria.minSettings} · Span: {m?.spanDays ?? 0}d
                     </div>
                     {m && m.missingCriteria.length > 0 && (
                       <div style={{ fontSize: "0.78rem", color: "var(--comic-muted)" }}>
@@ -295,11 +367,43 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 </p>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                  {recommendations.map((rec) => (
-                    <div key={rec.unitId} className="comic-panel-sm" style={{ padding: "0.75rem" }}>
-                      <strong>{rec.unitId} ({rec.kidName}):</strong> {rec.reason}
-                    </div>
-                  ))}
+                  {recommendations.map((rec) => {
+                    const sideTarget = sideCaseByUnit.get(rec.unitId);
+                    return (
+                      <div
+                        key={rec.unitId}
+                        className="comic-panel-sm"
+                        style={{
+                          padding: "0.75rem",
+                          display: "flex",
+                          flexWrap: "wrap",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "0.5rem",
+                        }}
+                      >
+                        <div>
+                          <strong>{rec.unitId} ({rec.kidName}):</strong> {rec.reason}
+                        </div>
+                        {onLaunchCase && sideTarget && (
+                          <button
+                            type="button"
+                            data-testid={`launch-side-${rec.unitId}`}
+                            disabled={sideTarget.locked}
+                            title={sideTarget.lockReason}
+                            className="comic-btn comic-btn--primary"
+                            style={{ minHeight: "36px", padding: "0.3rem 0.7rem", fontSize: "0.8rem" }}
+                            onClick={() => {
+                              onLaunchCase(sideTarget.id);
+                              onClose();
+                            }}
+                          >
+                            {sideTarget.locked ? "Side Locked (Finish PRE)" : `Play Side Practice (${sideTarget.id})`}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -356,24 +460,40 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 <h2 style={{ fontSize: "1rem", fontWeight: 800, margin: 0 }}>Before &amp; After Check Pack</h2>
                 {onLaunchCase && checkCases.length > 0 && (
                   <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-                    {checkCases.map((chk) => (
-                      <button
-                        key={chk.id}
-                        type="button"
-                        data-testid={chk.id === "CHECK-R1-PRE" ? "launch-check-pre-btn" : chk.id === "CHECK-R1-POST" ? "launch-check-post-btn" : `launch-${chk.id}`}
-                        className="comic-btn comic-btn--primary"
-                        style={{ minHeight: "38px", padding: "0.35rem 0.75rem", fontSize: "0.82rem" }}
-                        onClick={() => {
-                          onLaunchCase(chk.id);
-                          onClose();
-                        }}
-                      >
-                        Run {chk.title}
-                      </button>
-                    ))}
+                    {checkCases.map((chk) => {
+                      const chkLocked = Boolean(lockMap?.get(chk.id)?.locked);
+                      const chkReason = lockMap?.get(chk.id)?.reason;
+                      return (
+                        <button
+                          key={chk.id}
+                          type="button"
+                          disabled={chkLocked}
+                          title={chkReason}
+                          data-testid={chk.id === "CHECK-R1-PRE" ? "launch-check-pre-btn" : chk.id === "CHECK-R1-POST" ? "launch-check-post-btn" : `launch-${chk.id}`}
+                          className="comic-btn comic-btn--primary"
+                          style={{ minHeight: "38px", padding: "0.35rem 0.75rem", fontSize: "0.82rem" }}
+                          onClick={() => {
+                            onLaunchCase(chk.id);
+                            onClose();
+                          }}
+                        >
+                          {chkLocked ? `${chk.title} Locked` : `Run ${chk.title}`}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
+              {!beforeAfter.valid && beforeAfter.invalidReason && (
+                <div
+                  role="status"
+                  data-testid="before-after-invalid-banner"
+                  className="comic-panel-sm"
+                  style={{ padding: "0.65rem", background: "var(--comic-amber-soft)", color: "var(--comic-crimson)", fontWeight: 700, marginBottom: "0.55rem" }}
+                >
+                  Comparison marked invalid: {beforeAfter.invalidReason}
+                </div>
+              )}
               <p style={{ margin: "0 0 0.5rem", fontSize: "0.86rem", fontWeight: 600 }}>
                 {beforeAfter.summary}
               </p>
@@ -411,16 +531,21 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               </h2>
               {onAddPlaytestNote && (
                 <form onSubmit={(e) => void handleNoteSubmit(e)} style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center", marginBottom: "0.65rem" }}>
-                  <label htmlFor="playtest-note-case-input" className="visually-hidden">Case ID</label>
-                  <input
-                    id="playtest-note-case-input"
+                  <label htmlFor="playtest-note-case-select" className="visually-hidden">Case ID</label>
+                  <select
+                    id="playtest-note-case-select"
                     data-testid="playtest-note-case"
-                    type="text"
                     value={noteCaseId}
                     onChange={(e) => setNoteCaseId(e.target.value)}
-                    placeholder="Case ID (e.g. CB2-01)"
-                    style={{ width: "145px", padding: "0.5rem 0.65rem", minHeight: "42px", borderRadius: "8px", border: "2px solid var(--comic-ink)", font: "inherit" }}
-                  />
+                    style={{ width: "190px", padding: "0.5rem 0.65rem", minHeight: "42px", borderRadius: "8px", border: "2px solid var(--comic-ink)", font: "inherit", fontSize: "max(16px, 0.9em)", fontWeight: 700 }}
+                  >
+                    <option value="GENERAL">GENERAL (Overall)</option>
+                    {allCaseOptions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.id} · v{c.version}
+                      </option>
+                    ))}
+                  </select>
                   <label htmlFor="playtest-note-text-input" className="visually-hidden">Observation note</label>
                   <input
                     id="playtest-note-text-input"
@@ -444,7 +569,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 <ul style={{ margin: 0, paddingLeft: "1.2rem", display: "grid", gap: "0.35rem" }}>
                   {profileNotes.map((n) => (
                     <li key={n.id} style={{ fontSize: "0.86rem", fontWeight: 600 }}>
-                      <strong>{n.caseId}</strong> ({n.createdAt.slice(0, 10)}): {n.note}
+                      <strong>{n.caseId}</strong> (v{n.caseVersion}, {n.createdAt.slice(0, 10)}
+                      {n.anchorEventId ? `, log ${n.eventCount ?? 0}` : ""}): {n.note}
                     </li>
                   ))}
                 </ul>
@@ -473,21 +599,33 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                   <table className="logic-grid-table">
                     <thead>
                       <tr>
+                        <th scope="col">Date</th>
                         <th scope="col">Case</th>
                         <th scope="col">Step</th>
                         <th scope="col">Status</th>
+                        <th scope="col">Proof</th>
                         <th scope="col">Traps</th>
                         <th scope="col">Hints</th>
+                        <th scope="col">Time</th>
                       </tr>
                     </thead>
                     <tbody>
                       {recentEvents.map((ev) => (
                         <tr key={ev.eventId}>
+                          <td>{ev.timestamp.slice(0, 10)}</td>
                           <th scope="row">{ev.caseId}</th>
                           <td>{ev.stepId}</td>
                           <td>{ev.status}</td>
+                          <td>
+                            {ev.proofStatus === "proved"
+                              ? "Proved"
+                              : ev.proofStatus === "right_unproved"
+                                ? "Unproved"
+                                : "—"}
+                          </td>
                           <td>{ev.traps.join(", ") || "—"}</td>
                           <td>{ev.hintsUsed}</td>
+                          <td>{Math.round(ev.durationMs / 1000)}s</td>
                         </tr>
                       ))}
                     </tbody>
@@ -497,16 +635,30 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             </div>
 
             <div>
-              <h2 style={{ fontSize: "1rem", fontWeight: 800, marginBottom: "0.5rem" }}>
-                Weekly Real-Life Carry Prompts ({carryItems.length})
-              </h2>
-              {carryItems.length === 0 ? (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+                <h2 style={{ fontSize: "1rem", fontWeight: 800, margin: 0 }}>
+                  Weekly Real-Life Carry Prompts ({weeklyCarryItems.length} / {carryItems.length})
+                </h2>
+                {carryItems.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="carry-show-all-toggle"
+                    className="control-btn"
+                    onClick={() => setShowAllCarry((v) => !v)}
+                  >
+                    {showAllCarry ? "Show last 7 days" : `Show all (${carryItems.length})`}
+                  </button>
+                )}
+              </div>
+              {weeklyCarryItems.length === 0 ? (
                 <p style={{ margin: 0, color: "var(--comic-muted)", fontWeight: 600 }}>
-                  Finish any case to add its real-world dinner-table prompt here.
+                  {carryItems.length === 0
+                    ? "Finish any case to add its real-world dinner-table prompt here."
+                    : "No carry prompts from the past 7 days — click Show all to view older weeks."}
                 </p>
               ) : (
                 <ul style={{ margin: 0, paddingLeft: "1.2rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-                  {carryItems.map((q) => (
+                  {weeklyCarryItems.map((q) => (
                     <li key={q.id} style={{ fontWeight: 600 }}>
                       <strong>{q.caseId}:</strong> {q.text ?? q.textKey} ({q.shownAt.slice(0, 10)})
                     </li>
@@ -582,7 +734,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
 
             <div className="comic-panel-sm" style={{ padding: "0.85rem", display: "flex", flexWrap: "wrap", gap: "1rem", alignItems: "center", justifyContent: "space-between" }}>
               <div>
-                <h2 style={{ fontSize: "0.98rem", fontWeight: 800, margin: 0 }}>Session Break Reminder (EN-14)</h2>
+                <h2 style={{ fontSize: "0.98rem", fontWeight: 800, margin: 0 }}>Session Break Reminder (PV-06)</h2>
                 <div style={{ fontSize: "0.82rem", color: "var(--comic-muted)", fontWeight: 600 }}>
                   Gently reminds kids to rest their eyes after continuous play.
                 </div>
@@ -617,6 +769,26 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                   onClick={onToggleWatsonCoPlay}
                 >
                   {profile.settings.watsonCoPlay !== false ? "Co-Play On" : "Co-Play Off"}
+                </button>
+              </div>
+            )}
+
+            {onToggleUnlockAll && (
+              <div className="comic-panel-sm" style={{ padding: "0.85rem", display: "flex", flexWrap: "wrap", gap: "1rem", alignItems: "center", justifyContent: "space-between" }}>
+                <div>
+                  <h2 style={{ fontSize: "0.98rem", fontWeight: 800, margin: 0 }}>Unlock All Cases (Parent Override)</h2>
+                  <div style={{ fontSize: "0.82rem", color: "var(--comic-muted)", fontWeight: 600 }}>
+                    Lets kids jump to any casebook out of order. Note: skipping Before Check first invalidates the Before/After score comparison.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="unlock-all-toggle"
+                  aria-pressed={Boolean(profile.settings.unlockAllCases)}
+                  className={`comic-btn ${profile.settings.unlockAllCases ? "comic-btn--emerald" : "comic-btn--ghost"}`}
+                  onClick={onToggleUnlockAll}
+                >
+                  {profile.settings.unlockAllCases ? "All Unlocked" : "Sequential Lock On"}
                 </button>
               </div>
             )}

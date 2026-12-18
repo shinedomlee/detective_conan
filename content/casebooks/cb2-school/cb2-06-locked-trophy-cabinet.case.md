@@ -68,6 +68,7 @@ solution:
 traps:
   "whistle->lock_open": I5-T1
   "whistle->banner_flap": I5-T2
+wrongEdgeTrap: I5-T1
 hints:
   - "Sound from a whistle does not turn a brass lock."
   - "Pair Wind breeze with Banner fluttered."

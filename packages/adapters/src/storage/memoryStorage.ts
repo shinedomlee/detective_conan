@@ -160,7 +160,7 @@ export class MemoryStorageAdapter implements StoragePort {
         events: [...this.events.values()].map(clone),
         cards: [...this.cards.values()].map(clone),
         carryQueue: [...this.carryQueue.values()].map(clone),
-        meta: [...this.meta.values()].map(clone),
+        meta: [...this.meta.values()].filter((m) => m.key !== "parent_pin").map(clone),
       })
     );
   }
@@ -168,6 +168,7 @@ export class MemoryStorageAdapter implements StoragePort {
   async importAll(bundle: unknown): Promise<void> {
     const parsed = StorageExportBundleSchema.parse(bundle);
     await this.writeQueue.enqueue(async () => {
+      const existingPin = this.meta.get("parent_pin");
       this.profiles.clear();
       this.snapshots.clear();
       this.events.clear();
@@ -182,7 +183,13 @@ export class MemoryStorageAdapter implements StoragePort {
       for (const e of parsed.events) this.events.set(e.eventId, clone(e));
       for (const c of parsed.cards) this.cards.set(this.cardKey(c.profileId, c.unitId), clone(c));
       for (const q of parsed.carryQueue) this.carryQueue.set(q.id, clone(q));
-      for (const m of parsed.meta) this.meta.set(m.key, clone(m));
+      for (const m of parsed.meta) {
+        if (m.key === "parent_pin") continue;
+        this.meta.set(m.key, clone(m));
+      }
+      if (existingPin) {
+        this.meta.set("parent_pin", clone(existingPin));
+      }
     });
   }
 }

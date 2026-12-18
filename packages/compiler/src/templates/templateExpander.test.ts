@@ -82,6 +82,9 @@ template: |
     - text: "Found at gate {{targetGate}}."
       answer: saw
       traps: { thinks: F1-T2 }
+  hints:
+    - "Ask whether someone saw it directly."
+    - "Saw it fits direct gate sightings."
   :::
 
   ## Prove {beat: prove}

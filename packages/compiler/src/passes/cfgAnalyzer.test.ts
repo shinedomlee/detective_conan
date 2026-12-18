@@ -95,6 +95,9 @@ items:
   - text: "I saw a blue cap."
     answer: saw
     traps: { thinks: F1-T2 }
+hints:
+  - "Check whether it was observed directly."
+  - "Pick Saw it when someone saw the cap."
 :::
 
 ## Prove {beat: prove}
@@ -134,6 +137,9 @@ items:
   - text: "I saw a blue cap."
     answer: saw
     traps: { thinks: F1-T2 }
+hints:
+  - "Check whether it was observed directly."
+  - "Pick Saw it when someone saw the cap."
 :::
 
 ## Prove {beat: prove}
@@ -182,6 +188,9 @@ items:
   - text: "I saw a blue cap."
     answer: saw
     traps: { thinks: F1-T2 }
+hints:
+  - "Check whether it was observed directly."
+  - "Pick Saw it when someone saw the cap."
 :::
 
 ## Prove {beat: prove}
@@ -227,6 +236,9 @@ items:
   - text: "I saw a blue cap."
     answer: saw
     traps: { thinks: F1-T2 }
+hints:
+  - "Check whether it was observed directly."
+  - "Pick Saw it when someone saw the cap."
 :::
 
 ## Prove {beat: prove}

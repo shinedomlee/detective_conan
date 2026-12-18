@@ -1,15 +1,12 @@
-import fs from "node:fs";
-import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { CaseProgramV1Schema, type CaseProgramV1, type PlayEvent } from "@dc/core";
+import { beforeAll, describe, expect, it } from "vitest";
+import { type CaseProgramV1, type PlayEvent } from "@dc/core";
+import { loadCase1ProgramAsync } from "../testHelpers/loadPrograms.js";
 import { buildReasoningAutopsy, replayPlaythrough } from "./autopsy.js";
 
+let cachedCase1: CaseProgramV1;
+
 function loadCase1Program(): CaseProgramV1 {
-  const filePath = path.resolve(
-    __dirname,
-    "../../../../dist/packs/cb1-airport/cb1-01-lost-boarding-pass.case.json"
-  );
-  return CaseProgramV1Schema.parse(JSON.parse(fs.readFileSync(filePath, "utf8")));
+  return cachedCase1;
 }
 
 function makeEvent(overrides: Partial<PlayEvent> & Pick<PlayEvent, "eventId" | "stepId" | "pc">): PlayEvent {
@@ -30,6 +27,9 @@ function makeEvent(overrides: Partial<PlayEvent> & Pick<PlayEvent, "eventId" | "
 }
 
 describe("Reasoning Autopsy & Replay (EN-07, PC-06, TA-11)", () => {
+  beforeAll(async () => {
+    cachedCase1 = await loadCase1ProgramAsync();
+  });
   it("segments the latest run and classifies clues as used_in_proof, over_relied, ignored, and not_needed", () => {
     const program = loadCase1Program();
     const tryPc = program.program.findIndex((i) => i.op === "interact" && i.id === "bumble-statement");
@@ -228,5 +228,45 @@ describe("Reasoning Autopsy & Replay (EN-07, PC-06, TA-11)", () => {
     const autopsy = buildReasoningAutopsy(program, events, { profileId: "chris" });
     expect(autopsy.watsonRatings).toHaveLength(1);
     expect(autopsy.watsonRatings[0]).toMatchObject({ stepId: "accuse_owner", rating: "clear" });
+  });
+
+  it("records checkpoints and engine_error counts without polluting replayed assessment steps (EN-07, EN-20)", () => {
+    const program = loadCase1Program();
+    const tryPc = program.program.findIndex((i) => i.op === "interact" && i.id === "bumble-statement");
+    const events: PlayEvent[] = [
+      makeEvent({ eventId: "d1", stepId: "bumble-statement", pc: 1, eventKind: "demo", durationMs: 0, timestamp: "2026-12-17T10:00:00Z" }),
+      makeEvent({ eventId: "h1", stepId: "bumble-statement", pc: tryPc, eventKind: "hint", status: "partial", hintsUsed: 1, durationMs: 0, timestamp: "2026-12-17T10:00:05Z" }),
+      makeEvent({ eventId: "i1", stepId: "bumble-statement", pc: tryPc, eventKind: "interaction", attempts: 1, status: "wrong", traps: ["F1-T1"], durationMs: 900, timestamp: "2026-12-17T10:00:10Z" }),
+      makeEvent({ eventId: "i2", stepId: "bumble-statement", pc: tryPc, eventKind: "interaction", attempts: 2, status: "correct", durationMs: 700, timestamp: "2026-12-17T10:00:20Z" }),
+      makeEvent({ eventId: "cp1", stepId: "cant_tell_yet:owner", pc: tryPc + 1, eventKind: "checkpoint", durationMs: 0, timestamp: "2026-12-17T10:00:25Z" }),
+      makeEvent({ eventId: "err1", stepId: "passengers", pc: tryPc + 2, eventKind: "engine_error", status: "wrong", durationMs: 0, timestamp: "2026-12-17T10:00:30Z" }),
+    ];
+
+    const autopsy = buildReasoningAutopsy(program, events, { profileId: "chris" });
+    expect(autopsy.steps).toHaveLength(1);
+    expect(autopsy.steps[0]?.events).toHaveLength(2);
+    expect(autopsy.checkpoints).toEqual(["cant_tell_yet:owner"]);
+    expect(autopsy.engineErrorCount).toBe(1);
+    expect(autopsy.totalDurationMs).toBe(1600);
+  });
+
+  it("splits pre-submit demo/hint/checkpoint replay events cleanly into Run 2 without leaking to Run 1", () => {
+    const program = loadCase1Program();
+    const tryPc = program.program.findIndex((i) => i.op === "interact" && i.id === "bumble-statement");
+    const events: PlayEvent[] = [
+      makeEvent({ eventId: "r1-d", stepId: "bumble-statement", pc: 1, eventKind: "demo", durationMs: 0, timestamp: "2026-12-17T10:00:00Z" }),
+      makeEvent({ eventId: "r1-i", stepId: "bumble-statement", pc: tryPc, eventKind: "interaction", attempts: 1, status: "correct", durationMs: 800, timestamp: "2026-12-17T10:00:10Z" }),
+      // Replay Run 2 starts with pre-submit demo, hint, and checkpoint before interaction submission
+      makeEvent({ eventId: "r2-d", stepId: "bumble-statement", pc: 1, eventKind: "demo", durationMs: 0, timestamp: "2026-12-17T11:00:00Z" }),
+      makeEvent({ eventId: "r2-h", stepId: "bumble-statement", pc: tryPc, eventKind: "hint", status: "partial", hintsUsed: 1, durationMs: 0, timestamp: "2026-12-17T11:00:04Z" }),
+      makeEvent({ eventId: "r2-cp", stepId: "cant_tell_yet:owner", pc: tryPc + 1, eventKind: "checkpoint", durationMs: 0, timestamp: "2026-12-17T11:00:06Z" }),
+      makeEvent({ eventId: "r2-i", stepId: "bumble-statement", pc: tryPc, eventKind: "interaction", attempts: 1, status: "correct", hintsUsed: 1, durationMs: 500, timestamp: "2026-12-17T11:00:10Z" }),
+    ];
+
+    const autopsy = buildReasoningAutopsy(program, events, { profileId: "chris" });
+    expect(autopsy.steps).toHaveLength(1);
+    expect(autopsy.steps[0]?.hintsUsed).toBe(1);
+    expect(autopsy.checkpoints).toEqual(["cant_tell_yet:owner"]);
+    expect(autopsy.totalDurationMs).toBe(500);
   });
 });

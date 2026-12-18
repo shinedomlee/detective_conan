@@ -14,6 +14,7 @@ Companion to the *Detective Conan — Logic & Reasoning Curriculum* doc and `con
 | I3 | Likely or sure? | Qualitative probability scale | R1 | CB2-05 The Lucky Quiz Pencil |
 | I4 | Weigh evidence | Comparing strength of clues | R1 | CB2-05 The Lucky Quiz Pencil |
 | I5 | Cause or luck? | Distinguishing coincidence from real cause | R1 | CB2-06 & CB3-05 Finale |
+| I6 | Base rates | Base-rate weighting | R2 | Rank 2 preview |
 
 ---
 
@@ -114,3 +115,23 @@ Companion to the *Detective Conan — Logic & Reasoning Curriculum* doc and `con
 | ID | Name | Component |
 |---|---|---|
 | I5-P1 | Cause vs coincidence map | `link@1` |
+
+---
+
+## I6 Base rates
+
+### Objectives
+| ID | Rank | The player can… |
+|---|---|---|
+| I6.R2.a | R2 | Weigh overall group size alongside a single clue before estimating likelihood |
+
+### Traps
+| Tag | Trap | Example of the wrong answer |
+|---|---|---|
+| I6-T1 | Ignored base rate | Ignores how large the common group is when rating likelihood |
+| I6-T2 | Overrated rare match | Rates a weak match as certain despite a huge baseline group |
+
+### Patterns
+| ID | Name | Component |
+|---|---|---|
+| I6-P1 | Base-rate likelihood meter | `meter@1` |

@@ -66,10 +66,10 @@ items:
   - text: "Picking a green pencil from a box with 9 green and 1 red."
     answer: likely
     acceptedStops: [possible]
-    traps: { certain: I3-T1 }
+    traps: { impossible: I3-T2, certain: I3-T1 }
   - text: "Drawing a yellow pen from a box with only black pens."
     answer: impossible
-    traps: { possible: I3-T2 }
+    traps: { possible: I3-T2, likely: I3-T1, certain: I3-T1 }
 hints:
   - "If 1 red pencil is still inside, is green 100% Certain?"
   - "Zero yellow pens inside means Impossible (0%)."
@@ -95,10 +95,10 @@ items:
     answer: weak
   - text: "Note uses blue pen ink (shared by all students)."
     answer: weak
-    traps: { strong: I4-T1 }
+    traps: { medium: I4-T1, strong: I4-T1 }
   - text: "Note carries a unique Gold Owl stamp."
     answer: strong
-    traps: { weak: I4-T2 }
+    traps: { weak: I4-T2, medium: I4-T2 }
 hints:
   - "Both Ali and Mei use blue ink — can blue ink split them?"
   - "Only one student owns the Gold Owl stamp."

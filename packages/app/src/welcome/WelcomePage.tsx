@@ -11,7 +11,14 @@ import type {
 import { BackupControls } from "../shell/BackupControls.js";
 import { IpadInstallBanner } from "../shell/IpadInstallBanner.js";
 import { TopBar } from "../shell/TopBar.js";
-import { buildCasebookCatalog, filterCatalogCases, type CaseCatalogEntry } from "./caseCatalog.js";
+import {
+  buildCasebookCatalog,
+  filterCatalogCases,
+  type CaseCatalogEntry,
+  type CaseLockStatus,
+} from "./caseCatalog.js";
+
+const PACK_TAB_ORDER = ["CB1", "CB2", "CB3", "SIDE-R1", "CHECK-R1"];
 
 export interface WelcomePageProps {
   profile: Profile;
@@ -20,6 +27,7 @@ export interface WelcomePageProps {
   catalogPacks?: readonly PackCatalogEntry[];
   registries: RuntimeRegistries;
   snapshotsByCaseId: Record<string, VMSnapshot>;
+  lockMap?: ReadonlyMap<string, CaseLockStatus>;
   earnedCards: readonly EarnedCardRecord[];
   isSpeaking: boolean;
   storageWarning: string | null;
@@ -34,12 +42,14 @@ export interface WelcomePageProps {
   onOpenParentDashboard: () => void;
   onOpenCase: (caseId: string) => void;
   onExportBackup: () => void;
-  onImportBackup: (jsonText: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 function renderStatusBadge(item: CaseCatalogEntry): React.ReactNode {
   if (!item.playable) {
     return <span className="status-pill status-pill--locked">Coming Soon</span>;
+  }
+  if (item.locked) {
+    return <span className="status-pill status-pill--locked">Locked</span>;
   }
   if (item.status === "completed") {
     return (
@@ -77,6 +87,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
   catalogPacks,
   registries,
   snapshotsByCaseId,
+  lockMap,
   earnedCards,
   isSpeaking,
   storageWarning,
@@ -91,14 +102,34 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
   onOpenParentDashboard,
   onOpenCase,
   onExportBackup,
-  onImportBackup,
 }) => {
   const [pillarFilter, setPillarFilter] = useState<PillarId | "all">("all");
 
   const catalog = useMemo(() => {
     const map = new Map(Object.entries(snapshotsByCaseId));
-    return buildCasebookCatalog({ manifest, registries, snapshots: map, earnedCards });
-  }, [earnedCards, manifest, registries, snapshotsByCaseId]);
+    return buildCasebookCatalog({
+      manifest,
+      registries,
+      snapshots: map,
+      earnedCards,
+      ...(lockMap ? { lockMap } : {}),
+    });
+  }, [earnedCards, lockMap, manifest, registries, snapshotsByCaseId]);
+
+  const orderedCatalogPacks = useMemo(() => {
+    if (!catalogPacks) return undefined;
+    return [...catalogPacks].sort((a, b) => {
+      const ia = PACK_TAB_ORDER.indexOf(a.packId);
+      const ib = PACK_TAB_ORDER.indexOf(b.packId);
+      const ra = ia === -1 ? 99 : ia;
+      const rb = ib === -1 ? 99 : ib;
+      return ra - rb || a.packId.localeCompare(b.packId);
+    });
+  }, [catalogPacks]);
+
+  const showPreCheckCta =
+    Boolean(lockMap?.get("CB1-01")?.locked) &&
+    Boolean(catalogPacks?.some((p) => p.kind === "check"));
 
   const filteredCases = useMemo(
     () => filterCatalogCases(catalog.cases, pillarFilter),
@@ -173,11 +204,46 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
           </div>
         )}
 
+        {showPreCheckCta && (
+          <div
+            role="region"
+            aria-label="Before Check step"
+            data-testid="before-check-cta-banner"
+            className="comic-panel-sm"
+            style={{
+              padding: "0.85rem 1rem",
+              background: "var(--comic-sky)",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+            }}
+          >
+            <div>
+              <div style={{ fontSize: "0.78rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+                Step 1: Complete Before Check (CHECK-R1-PRE)
+              </div>
+              <div style={{ fontSize: "0.86rem", fontWeight: 600 }}>
+                Take the short 12-question baseline first to unlock Casebook 1 &amp; Side Practice.
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="start-before-check-btn"
+              className="comic-btn comic-btn--primary"
+              onClick={() => onOpenCase("CHECK-R1-PRE")}
+            >
+              Start Before Check
+            </button>
+          </div>
+        )}
+
         <section className="comic-panel welcome-hero" data-testid="welcome-hero">
           <div className="welcome-hero__copy">
-            {catalogPacks && catalogPacks.length > 1 && (
+            {orderedCatalogPacks && orderedCatalogPacks.length > 1 && (
               <div className="pack-switcher" data-testid="pack-switcher" role="group" aria-label="Casebooks">
-                {catalogPacks.map((pack) => (
+                {orderedCatalogPacks.map((pack) => (
                   <button
                     key={pack.packId}
                     type="button"
@@ -304,7 +370,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
           {filteredCases.map((item) => (
             <article
               key={item.id}
-              className={`comic-panel case-card${item.playable ? "" : " case-card--locked"}`}
+              className={`comic-panel case-card${!item.playable || item.locked ? " case-card--locked" : ""}`}
               data-testid={`case-card-${item.id}`}
             >
               <header className="case-card__header">
@@ -371,7 +437,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
               </div>
 
               <footer className="case-card__footer">
-                {item.playable ? (
+                {item.playable && !item.locked ? (
                   <button
                     type="button"
                     className="comic-btn comic-btn--primary"
@@ -387,7 +453,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                       <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
                       <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                     </svg>
-                    <span>Coming Soon in {catalog.packId}</span>
+                    <span>{item.lockReason ?? `Coming Soon in ${catalog.packId}`}</span>
                   </div>
                 )}
               </footer>
@@ -396,11 +462,10 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
         </section>
 
         <section className="comic-panel-sm welcome-backup-bar" aria-label="Save backup">
-          <span className="welcome-backup-label">Local iPad &amp; browser save backup</span>
+          <span className="welcome-backup-label">Local iPad &amp; browser save backup (restore is in Parent View)</span>
           <BackupControls
-            importAriaLabel="Import save JSON on welcome page"
+            importAriaLabel="Export save JSON on welcome page"
             onExportBackup={onExportBackup}
-            onImportBackup={onImportBackup}
           />
         </section>
       </main>

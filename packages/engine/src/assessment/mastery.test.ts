@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CurriculumRegistrySchema, type CurriculumRegistry, type PlayEvent } from "@dc/core";
+import { CurriculumRegistrySchema, getTeachingPolicy, type CurriculumRegistry, type PlayEvent } from "@dc/core";
 import { computeTopTraps, computeUnitMastery, recommendSideCases } from "./mastery.js";
 
 function loadCurriculum(): CurriculumRegistry {
@@ -84,30 +84,62 @@ describe("Mastery engine, top traps & side-case recommender (TA-09, TA-10, PV-03
     // 3 solves, 2 settings, proved, 6.9 days apart -> still practising (< 7 days)
     const sixPointNineDays = [
       makeEvent({ caseId: "CB1-01", setting: "airport", timestamp: "2026-12-10T10:00:00Z", proofStatus: "proved" }),
-      makeEvent({ caseId: "CB2-01", setting: "train", timestamp: "2026-12-13T10:00:00Z" }),
-      makeEvent({ caseId: "CB2-02", setting: "train", timestamp: "2026-12-17T07:00:00Z" }),
+      makeEvent({ caseId: "CB2-01", setting: "train", timestamp: "2026-12-13T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB2-02", setting: "train", timestamp: "2026-12-17T07:00:00Z", proofStatus: "proved" }),
     ];
     expect(computeUnitMastery(sixPointNineDays, curriculum, nowIso)["F1"]?.status).toBe("practising");
 
     // Hinted solve excluded even if timestamps span >= 7 days
     const hintedThird = [
       makeEvent({ caseId: "CB1-01", setting: "airport", timestamp: "2026-12-01T10:00:00Z", proofStatus: "proved" }),
-      makeEvent({ caseId: "CB2-01", setting: "train", timestamp: "2026-12-05T10:00:00Z" }),
-      makeEvent({ caseId: "CB2-02", setting: "train", hintsUsed: 1, timestamp: "2026-12-12T10:00:00Z" }),
+      makeEvent({ caseId: "CB2-01", setting: "train", timestamp: "2026-12-05T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB2-02", setting: "train", hintsUsed: 1, timestamp: "2026-12-12T10:00:00Z", proofStatus: "proved" }),
     ];
     expect(computeUnitMastery(hintedThird, curriculum, nowIso)["F1"]?.cleanSolveCount).toBe(2);
     expect(computeUnitMastery(hintedThird, curriculum, nowIso)["F1"]?.status).toBe("practising");
 
-    // All 5 criteria met (3 hint-free, 2 settings, proved chain, >= 7 days) -> mastered
+    // All 5 criteria met (3 hint-free, 2 settings, proved chain on every solve, >= 7 days) -> mastered
     const masteredEvents = [
       makeEvent({ caseId: "CB1-01", setting: "airport", timestamp: "2026-12-01T10:00:00Z", proofStatus: "proved" }),
-      makeEvent({ caseId: "CB2-01", setting: "train", timestamp: "2026-12-06T10:00:00Z" }),
-      makeEvent({ caseId: "CB2-02", setting: "train", timestamp: "2026-12-12T10:00:00Z" }),
+      makeEvent({ caseId: "CB2-01", setting: "train", timestamp: "2026-12-06T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB2-02", setting: "train", timestamp: "2026-12-12T10:00:00Z", proofStatus: "proved" }),
     ];
-    const masteredRes = computeUnitMastery(masteredEvents, curriculum, nowIso);
+    const masteredRes = computeUnitMastery(masteredEvents, curriculum, nowIso, {
+      policy: getTeachingPolicy("R1"),
+    });
     expect(masteredRes["F1"]?.status).toBe("mastered");
     expect(masteredRes["F1"]?.missingCriteria).toEqual([]);
     expect(masteredRes["F2"]?.status).toBe("not_started");
+
+    // Unproved clean run is rejected when requireProved is true (each qualifying solve needs proof)
+    const unprovedThird = [
+      makeEvent({ caseId: "CB1-01", setting: "airport", timestamp: "2026-12-01T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB2-01", setting: "train", timestamp: "2026-12-06T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB2-02", setting: "train", timestamp: "2026-12-12T10:00:00Z" }),
+    ];
+    const unprovedRes = computeUnitMastery(unprovedThird, curriculum, nowIso);
+    expect(unprovedRes["F1"]?.cleanSolveCount).toBe(2);
+    expect(unprovedRes["F1"]?.hasProvedChain).toBe(false);
+    expect(unprovedRes["F1"]?.status).toBe("practising");
+
+    // A1: Hinted run followed later by a clean 0-hint proved replay qualifies the case!
+    const hintedThenCleanReplay = [
+      makeEvent({ caseId: "CB1-01", setting: "airport", hintsUsed: 2, attempts: 1, timestamp: "2026-12-01T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB1-01", setting: "airport", hintsUsed: 0, attempts: 1, timestamp: "2026-12-02T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB2-01", setting: "train", timestamp: "2026-12-06T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB2-02", setting: "train", timestamp: "2026-12-12T10:00:00Z", proofStatus: "proved" }),
+    ];
+    const replayRes = computeUnitMastery(hintedThenCleanReplay, curriculum, nowIso);
+    expect(replayRes["F1"]?.cleanSolveCount).toBe(3);
+    expect(replayRes["F1"]?.status).toBe("mastered");
+
+    // Auxiliary telemetry events (hint/demo/checkpoint/choice/engine_error) never inflate or corrupt mastery
+    const telemetryNoise: PlayEvent[] = [
+      ...masteredEvents,
+      makeEvent({ caseId: "CB3-01", setting: "kitchen", assesses: ["F2.R1.a"], eventKind: "hint", status: "partial", timestamp: "2026-12-15T10:00:00Z" }),
+      makeEvent({ caseId: "CB3-01", setting: "kitchen", assesses: ["F2.R1.a"], eventKind: "demo", status: "correct", timestamp: "2026-12-15T10:01:00Z" }),
+    ];
+    expect(computeUnitMastery(telemetryNoise, curriculum, nowIso)["F2"]?.status).toBe("not_started");
 
     // > 21 days since latest solve -> due_for_review
     const reviewRes = computeUnitMastery(masteredEvents, curriculum, "2027-01-10T12:00:00Z");
@@ -227,5 +259,35 @@ describe("Mastery engine, top traps & side-case recommender (TA-09, TA-10, PV-03
       }),
     ];
     expect(computeTopTraps(checkTrapEvents, curriculum, nowIso, 14, 3, "chris")).toEqual([]);
+
+    // P1-4a: fallback accuse trap D1-T1 on a non-D1 case must not mark D1 practising
+    const nonD1TrapEvent = [
+      makeEvent({
+        eventId: "cb2-trap",
+        caseId: "CB2-01",
+        setting: "school",
+        assesses: ["E1.R1.a"],
+        status: "wrong",
+        traps: ["D1-T1"],
+        timestamp: "2026-12-16T10:00:00Z",
+      }),
+    ];
+    expect(computeUnitMastery(nonD1TrapEvent, curriculum, nowIso)["D1"]?.status).toBe("not_started");
+
+    // P1-4b: caseVersion bump of the same caseId counts as 1 distinct case (not 2)
+    const versionBumpedSameCase = [
+      makeEvent({ caseId: "CB1-01", caseVersion: "1.0.0", setting: "airport", proofStatus: "proved", timestamp: "2026-12-01T10:00:00Z" }),
+      makeEvent({ caseId: "CB1-01", caseVersion: "1.1.0", setting: "airport", proofStatus: "proved", timestamp: "2026-12-12T10:00:00Z" }),
+    ];
+    expect(computeUnitMastery(versionBumpedSameCase, curriculum, nowIso)["F1"]?.cleanSolveCount).toBe(1);
+
+    // P1-4c: extra 4th unproved clean case never revokes already-satisfied 3 proved solves
+    const threeProvedPlusExtraUnproved = [
+      makeEvent({ caseId: "CB1-01", setting: "airport", timestamp: "2026-12-01T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB2-01", setting: "train", timestamp: "2026-12-06T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB2-02", setting: "train", timestamp: "2026-12-12T10:00:00Z", proofStatus: "proved" }),
+      makeEvent({ caseId: "CB3-02", setting: "kitchen", timestamp: "2026-12-14T10:00:00Z" }),
+    ];
+    expect(computeUnitMastery(threeProvedPlusExtraUnproved, curriculum, nowIso)["F1"]?.status).toBe("mastered");
   });
 });

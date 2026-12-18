@@ -1,0 +1,98 @@
+schemaVersion: 1
+id: side-e5-i5-update-luck
+description: "Side practice for E5 (Change your mind) and I5 (Cause or luck)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [E5, I5]
+  assesses: [E5.R1.a, I5.R1.a]
+  minutes: 8
+  cast: [watson, mei, sam, leo]
+  world:
+    people:
+      mei: { hat: green, step: "{{rightStep}}" }
+      sam: { hat: yellow, step: "{{wrongStep}}" }
+    shown: [people.hat]
+    unknown:
+      trigger: { one_of: people }
+    truth:
+      trigger: mei
+  clues:
+    K1:
+      text: "Only the sensor at {{rightStep}} tripped the chime."
+      source: saw
+      by: watson
+      logic: "trigger.step = '{{rightStep}}'"
+    K2:
+      text: "Floor log: Mei stood at {{rightStep}}; Sam stood at {{wrongStep}}."
+      source: document
+      reveals: [people.step]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Update arrows when real proof arrives and drop lucky charms!
+
+  ## Model {beat: model}
+  @demo luck-or-cause item 1
+  WATSON: Keep real physical triggers and leave lucky charms disconnected.
+
+  ## Try {beat: try}
+  @clue K1
+  ::: interact link luck-or-cause
+  pattern: E5-P1
+  assesses: [E5.R1.a, I5.R1.a]
+  prompt: "Link the true trigger at {{rightStep}} and ignore lucky socks."
+  nodes:
+    - { id: lamp_wire, label: "Power switch turned on", group: left }
+    - { id: pad, label: "Mat pressed at {{rightStep}}", group: left }
+    - { id: socks, label: "Striped lucky socks", group: left }
+    - { id: lamp_glow, label: "Indicator lamp lit up", group: right }
+    - { id: chime, label: "Sensor chime rang", group: right }
+  solution:
+    - { from: lamp_wire, to: lamp_glow }
+    - { from: pad, to: chime }
+  traps:
+    "socks->chime": I5-T1
+  wrongEdgeTrap: E5-T1
+  hints:
+    - "Lucky socks cannot trip an electric floor sensor."
+    - "Connect Mat pressed at {{rightStep}} to Sensor chime rang."
+  :::
+
+  ## Prove {beat: prove}
+  @clue K2
+  ::: accuse trigger
+  question: "Who pressed the sensor at {{rightStep}}?"
+  :::
+
+  ## Name {beat: name}
+  @card E5
+  @card I5
+
+  ## Carry {beat: carry}
+  @carry "When fresh evidence arrives, drop lucky guesses and follow the mechanism."
+instances:
+  - id: SIDE-E5-I5-AIRPORT
+    params:
+      title: "Side Case: Door Chime"
+      order: 117
+      setting: airport
+      scene: gate7-morning
+      rightStep: gate_pad
+      wrongStep: bench_edge
+  - id: SIDE-E5-I5-SCHOOL
+    params:
+      title: "Side Case: Gym Bell"
+      order: 118
+      setting: school
+      scene: science-fair
+      rightStep: stage_step
+      wrongStep: back_row

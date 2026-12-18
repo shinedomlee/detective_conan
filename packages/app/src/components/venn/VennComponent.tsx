@@ -3,6 +3,7 @@ import { CompiledVennConfigSchema, getVennRegionIds, type CompiledVennConfig } f
 import { evaluateVenn } from "@dc/engine";
 import { usePickOrDrag } from "../../host/usePickOrDrag.js";
 import type { ComponentHostProps } from "../../host/types.js";
+import { t } from "../../i18n/uiStrings.js";
 
 function parseVennDraft(
   config: CompiledVennConfig,
@@ -237,11 +238,11 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
           onClick={!isReadOnly ? () => handleItemClick(String(idx), text) : undefined}
         >
           <span>{text}</span>
-          {isLocked && <span className="pill-badge pill-badge--amber">{item.locked ? "Demo locked" : "Worked hint"}</span>}
-          {isWrong && <span className="pill-badge pill-badge--crimson">Check clues</span>}
+          {isLocked && <span className="pill-badge pill-badge--amber">{item.locked ? t("common.demoLocked") : t("common.workedHint")}</span>}
+          {isWrong && <span className="pill-badge pill-badge--crimson">{t("common.checkClues")}</span>}
           {mode === "review" && (
             <span className={`pill-badge ${matchedReview ? "pill-badge--emerald" : "pill-badge--crimson"}`}>
-              {matchedReview ? "Matched" : `Correct: ${formatRegionTitle(item.answer, labelMap)}`}
+              {matchedReview ? t("common.matched") : `${t("common.correctLabel")}: ${formatRegionTitle(item.answer, labelMap)}`}
             </span>
           )}
         </button>
@@ -253,7 +254,7 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
               style={{ fontSize: "0.75rem" }}
               onClick={() => assignItem(idx, "unplaced")}
             >
-              Return
+              {t("common.return")}
             </button>
           )}
           <button
@@ -263,7 +264,7 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
             aria-label={`Read aloud: ${text}`}
             onClick={() => speak(text)}
           >
-            Read
+            {t("common.read")}
           </button>
         </div>
       </div>
@@ -287,10 +288,10 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
       <div>
         <div className="field-kicker">
           {mode === "review"
-            ? "Placed regions (read-only):"
+            ? t("venn.reviewKicker")
             : selectedId !== null
-              ? "Now tap a region below to place your selected card:"
-              : "Drag a card onto a region — or tap a card, then tap its region:"}
+              ? t("venn.tapRegionKicker")
+              : t("venn.dragOrTapKicker")}
         </div>
         <div
           className="unsorted-tray"
@@ -301,7 +302,7 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
           }}
         >
           {unplaced.length === 0 ? (
-            <span style={{ fontWeight: 700, color: "var(--comic-muted)", fontSize: "0.85rem" }}>All cards placed. Check regions below before clicking Check Answer.</span>
+            <span style={{ fontWeight: 700, color: "var(--comic-muted)", fontSize: "0.85rem" }}>{t("venn.allPlaced")}</span>
           ) : (
             unplaced.map(renderCard)
           )}
@@ -330,7 +331,7 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
                 onClick={() => handleZoneClick(regionId)}
               >
                 <span>{formatRegionTitle(regionId, labelMap)}</span>
-                <span style={{ fontSize: "0.78rem" }}>{selectedId !== null ? "Place here" : `${regionIndices.length}`}</span>
+                <span style={{ fontSize: "0.78rem" }}>{selectedId !== null ? t("common.placeHere") : `${regionIndices.length}`}</span>
               </button>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
                 {regionIndices.map(renderCard)}

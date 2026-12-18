@@ -1,0 +1,115 @@
+schemaVersion: 1
+id: side-f3-f4-words-proof
+description: "Side practice for F3 (Careful words) and F4 (Needed vs enough)."
+template: |
+  ---
+  id: {{id}}
+  version: "1.0.0"
+  title: "{{title}}"
+  casebook: SIDE-R1
+  kind: side
+  order: {{order}}
+  rank: R1
+  setting: {{setting}}
+  units: [F3, F4]
+  assesses: [F3.R1.a, F4.R1.a]
+  minutes: 8
+  cast: [watson, mei, sam, raj]
+  world:
+    people:
+      mei: { glove: white, code: "{{secretCode}}" }
+      sam: { glove: white, code: "100" }
+      raj: { glove: grey, code: "200" }
+    shown: [people.glove]
+    unknown:
+      locker: { one_of: people }
+    truth:
+      locker: mei
+  clues:
+    K1:
+      text: "The drawer opened only for code {{secretCode}}."
+      source: object
+      logic: "locker.code = '{{secretCode}}'"
+    K2:
+      text: "Code sheet: Mei holds {{secretCode}}; Sam 100; Raj 200."
+      source: document
+      reveals: [people.code]
+  ---
+  ## Hook {beat: hook}
+  @scene {{scene}}
+  @give clueBoard
+  WATSON: Notice exact limit words and check what proves an answer!
+
+  ## Model {beat: model}
+  @demo split-words item 1
+  WATSON: Keep limit phrases together on the left.
+
+  ## Try {beat: try}
+  @clue K1
+  ::: interact segment split-words
+  assesses: [F3.R1.a]
+  prompt: "Split where the group word stops before the rule starts."
+  items:
+    - tokens: ["Only locks", "take code {{secretCode}}."]
+      splitAfter: 0
+      leftLabel: Group
+      rightLabel: Rule
+    - tokens: ["Some", "cooks", "wear white gloves."]
+      splitAfter: 1
+      leftLabel: Group
+      rightLabel: Rule
+      traps: { "0": F3-T1 }
+    - tokens: ["Every", "badge", "must stay visible."]
+      splitAfter: 1
+      leftLabel: Group
+      rightLabel: Rule
+      traps: { "0": F3-T4 }
+  hints:
+    - "Keep 'Some cooks' and 'Every badge' together on the left."
+    - "Place the split marker right before the action verb."
+  :::
+  ::: interact classify need-enough
+  pattern: F4-P1
+  assesses: [F4.R1.a]
+  items:
+    - text: "Walking past the cabinet room today."
+      answer: irrelevant
+      traps: { allows: F4-T2, proves: F4-T1, rules_out: F4-T2 }
+    - text: "Wearing white gloves (held by Mei and Sam)."
+      answer: allows
+      traps: { proves: F4-T1, rules_out: F4-T3, irrelevant: F4-T4 }
+    - text: "Entering exact code {{secretCode}} cleanly."
+      answer: proves
+      traps: { allows: F4-T4, rules_out: F4-T3, irrelevant: F4-T4 }
+  hints:
+    - "Shared white gloves allow opening, yet two people own them."
+    - "Only exact code {{secretCode}} proves who opened the drawer."
+  :::
+
+  ## Prove {beat: prove}
+  @clue K2
+  ::: accuse locker
+  question: "Who opened the locked drawer?"
+  :::
+
+  ## Name {beat: name}
+  @card F3
+  @card F4
+
+  ## Carry {beat: carry}
+  @carry "Ask whether a shared trait merely allows something or actually proves it."
+instances:
+  - id: SIDE-F3-F4-SCHOOL
+    params:
+      title: "Side Case: Drawer Code"
+      order: 107
+      setting: school
+      scene: science-fair
+      secretCode: "404"
+  - id: SIDE-F3-F4-KITCHEN
+    params:
+      title: "Side Case: Spice Locker"
+      order: 108
+      setting: kitchen
+      scene: dining-table
+      secretCode: "707"

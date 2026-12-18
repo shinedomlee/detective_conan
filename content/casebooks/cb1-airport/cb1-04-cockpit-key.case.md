@@ -103,7 +103,11 @@ givens:
   - { row: leo, col: galley, value: tick }
 traps:
   "nina:cockpit": D6-T2
+  "nina:galley": D6-T1
   "leo:cockpit": D6-T1
+  "leo:locker": D6-T1
+  "tomas:galley": D6-T1
+  "tomas:locker": D6-T2
 hints:
   - "Leo's Galley key is already ticked — cross out the rest of Leo's row and column."
   - "Nina holds the Locker key, leaving Cockpit for Tomas."
