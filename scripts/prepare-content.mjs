@@ -132,6 +132,7 @@ if (templateFiles.length > 0) {
         units: prog.header.units,
         assesses: prog.header.assesses,
         minutes: prog.header.minutes,
+        setting: prog.header.setting,
       });
     }
   }

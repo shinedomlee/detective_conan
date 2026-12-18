@@ -55,11 +55,13 @@ test.describe("Standalone Component Sandboxes (PC-08)", () => {
     await expect(page.getByTestId("sandbox-result-json")).toContainText('"status": "correct"');
   });
 
-  test("accuse@1 attaches clues and confidence level", async ({ page }) => {
+  test("accuse@1 requires explicit confidence selection and attaches clues", async ({ page }) => {
     await page.goto("/?sandbox=accuse");
     await page.getByTestId("accuse-answer-mei").click();
     await page.getByTestId("accuse-clue-K1").click();
     await page.getByTestId("accuse-clue-K2").click();
+    await page.getByTestId("accuse-submit-btn").click();
+    await expect(page.getByTestId("accuse-board")).toContainText("Pick how sure you are");
     await page.getByTestId("accuse-conf-sure").click();
     await page.getByTestId("accuse-submit-btn").click();
 

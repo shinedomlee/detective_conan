@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import type { CaseProgramV1, RuntimeRegistries, VMSnapshot } from "@dc/core";
+import { formatClueSourceLabel } from "../components/shared/AttributeChips.js";
 
 export type DrawerTab = "clues" | "notebook" | "casebook";
 
@@ -173,10 +174,12 @@ export const EvidenceDrawer: React.FC<EvidenceDrawerProps> = ({
                 No clues unlocked yet. Complete investigation steps to add clues here.
               </p>
             ) : (
-              snapshot.tools.clues.map((clueId) => {
+              snapshot.tools.clues.map((clueId, idx) => {
                 const clue = program.world?.clues[clueId];
                 if (!clue) return null;
                 const text = resolveText(clue.textKey);
+                const sourceLabel = formatClueSourceLabel(clue.source);
+                const actorName = clue.by ? (registries.cast.actors[clue.by]?.name ?? clue.by) : null;
                 return (
                   <div
                     key={clueId}
@@ -199,8 +202,8 @@ export const EvidenceDrawer: React.FC<EvidenceDrawerProps> = ({
                       }}
                     >
                       <span style={{ fontSize: "0.75rem", fontWeight: 800 }}>
-                        {clueId} | {clue.source.toUpperCase()}
-                        {clue.by ? ` (${clue.by})` : ""}
+                        Clue {idx + 1} · {sourceLabel}
+                        {actorName ? ` (${actorName})` : ""}
                       </span>
                       <button
                         type="button"

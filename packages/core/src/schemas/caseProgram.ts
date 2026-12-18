@@ -288,6 +288,7 @@ export const PackManifestSchema = z.object({
       units: z.array(z.string().min(1)).optional(),
       assesses: z.array(z.string().min(1)).optional(),
       minutes: z.number().positive().optional(),
+      setting: z.string().min(1).optional(),
     })
   ),
   upcoming: z.array(UpcomingCaseEntrySchema).optional(),

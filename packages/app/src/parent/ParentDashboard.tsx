@@ -140,7 +140,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             locked: lockInfo?.locked ?? false,
             ...(lockInfo?.reason !== undefined ? { lockReason: lockInfo.reason } : {}),
             unsolved,
-            newSetting: !solvedSettings.has(pack.setting),
+            newSetting: !solvedSettings.has(c.setting ?? pack.setting),
           });
           candidatesByUnit.set(u, list);
         }
@@ -734,7 +734,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
 
             <div className="comic-panel-sm" style={{ padding: "0.85rem", display: "flex", flexWrap: "wrap", gap: "1rem", alignItems: "center", justifyContent: "space-between" }}>
               <div>
-                <h2 style={{ fontSize: "0.98rem", fontWeight: 800, margin: 0 }}>Session Break Reminder (PV-06)</h2>
+                <h2 style={{ fontSize: "0.98rem", fontWeight: 800, margin: 0 }}>Session Break Reminder</h2>
                 <div style={{ fontSize: "0.82rem", color: "var(--comic-muted)", fontWeight: 600 }}>
                   Gently reminds kids to rest their eyes after continuous play.
                 </div>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { CompiledMeterConfigSchema, type CompiledMeterConfig } from "@dc/core";
 import { evaluateMeter } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
+import { DemoPointer } from "../shared/DemoPointer.js";
 
 function parseMeterDraft(
   config: CompiledMeterConfig,
@@ -26,6 +27,7 @@ export const MeterComponent: React.FC<ComponentHostProps<CompiledMeterConfig>> =
   mode,
   demoItemIndex = 0,
   hidePrompt,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -63,8 +65,11 @@ export const MeterComponent: React.FC<ComponentHostProps<CompiledMeterConfig>> =
         style={{ padding: "1rem", background: "var(--comic-sky)" }}
         data-testid="meter-demo-board"
       >
-        <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          Watson&apos;s worked example (Probability &amp; Weight Meter)
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+            Watson&apos;s worked example (Probability &amp; Weight Meter)
+          </div>
+          <DemoPointer label="Rated for you" />
         </div>
         <div className="comic-panel-sm" style={{ padding: "0.75rem", fontWeight: 700 }}>
           &ldquo;{resolveText(demoItem.textKey)}&rdquo; -&gt;{" "}
@@ -144,6 +149,12 @@ export const MeterComponent: React.FC<ComponentHostProps<CompiledMeterConfig>> =
           const locked = Boolean(item.locked || workedSet.has(idx));
           const currentStopId = ratings[idx];
           const isWrong = wrongSet.has(idx);
+          const hintFocus =
+            hintLevel >= 1 &&
+            hintLevel < 3 &&
+            !locked &&
+            mode !== "review" &&
+            (wrongIndices[0] ?? config.items.findIndex((it, i) => !it.locked && !workedSet.has(i) && ratings[i] === undefined)) === idx;
           const acceptedSet = new Set([item.answer, ...(item.acceptedStops ?? [])]);
           const matchedInReview = currentStopId !== undefined && acceptedSet.has(currentStopId);
 
@@ -151,7 +162,7 @@ export const MeterComponent: React.FC<ComponentHostProps<CompiledMeterConfig>> =
             <div
               key={`${item.textKey}-${idx}`}
               data-testid={`meter-item-${idx}`}
-              className={`comic-panel-sm meter-item ${locked ? "draggable-card--locked" : ""} ${isWrong ? "draggable-card--wrong" : ""}`}
+              className={`comic-panel-sm meter-item ${locked ? "draggable-card--locked" : ""} ${isWrong ? "draggable-card--wrong" : ""} ${hintFocus ? "hint-target-highlight" : ""}`}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
                 <p style={{ margin: 0, fontWeight: 700 }}>{text}</p>
@@ -183,7 +194,7 @@ export const MeterComponent: React.FC<ComponentHostProps<CompiledMeterConfig>> =
                       className={`meter-stop-btn ${selected ? "meter-stop-btn--active" : ""}`}
                       onClick={() => pickStop(idx, stop.id)}
                     >
-                      <span className="meter-stop-btn__val">{stop.value}%</span>
+                      {(!context?.rank || context.rank === "R4") && <span className="meter-stop-btn__val">{stop.value}%</span>}
                       <span>{resolveText(stop.labelKey)}</span>
                     </button>
                   );

@@ -34,7 +34,7 @@ test.describe("Multi-Profile Switcher, Parent PIN Gate & Parent Dashboard (EN-14
 
     await page.getByTestId("parent-tab-settings").click();
     await expect(page.getByTestId("parent-panel-settings")).toBeVisible();
-    await expect(page.getByTestId("parent-panel-settings")).toContainText("Session Break Reminder (PV-06)");
+    await expect(page.getByTestId("parent-panel-settings")).toContainText("Session Break Reminder");
 
     // Set session break reminder to 15 min & add a second kid profile
     await page.getByTestId("reminder-select").selectOption("15");

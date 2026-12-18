@@ -8,9 +8,10 @@ rank: R1
 setting: kitchen
 units: [C2, I1]
 assesses: [C2.R1.a, I1.R1.a]
-minutes: 12
+minutes: 9
 cast: [watson, hasty, chef_hana, leo, nina]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask which kitchen claim lacked a checkable fact and what the swap test showed."
 
 world:
   people:
@@ -83,7 +84,7 @@ WATSON: Clean claim-to-reason arrows! Now test the swapped jar.
 ::: interact probe pancake-swap-test
 pattern: I1-P1
 assesses: [I1.R1.a]
-prompt: "Swap ONLY Jar Type while holding Flour Cup steady."
+prompt: "Test the white jar and flour mixes to pinpoint what made the batch salty."
 targetFactor: jar
 factors:
   - id: jar
@@ -101,7 +102,7 @@ baselineResult: "Pancake tasted sweet"
 outcomes:
   - when: { jar: unlabelled_salt, flour: plain }
     result: "Pancake tasted salty"
-defaultResult: "Unclear (changed two factors)"
+defaultResult: "Mixed test — hard to tell which ingredient caused saltiness"
 conclusions:
   - { id: conc_jar, text: "The unlabelled jar held salt." }
   - { id: conc_flour, text: "Plain flour caused the salty taste." }

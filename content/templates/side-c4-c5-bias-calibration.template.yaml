@@ -49,7 +49,7 @@ template: |
   ::: interact choose bias-check
   pattern: C4-P1
   assesses: [C4.R1.a]
-  prompt: "Pick the balanced check against an early red-mug hunch, plus Clue K1."
+  prompt: "Pick the balanced check against an early red-mug hunch and attach its proof card."
   options:
     - { id: test_fair, text: "Check which locker held the note even against your hunch." }
     - { id: chase_hunch, text: "Blame Ali immediately just for holding a red mug." }
@@ -59,7 +59,7 @@ template: |
   wrongClueTrap: C4-T2
   hints:
     - "Both Ali and Mei own red mugs — test locker {{rightBox}} fairly."
-    - "Pick the balanced locker check and attach Clue K1."
+    - "Pick the balanced locker check and attach the matching Clue Board card."
   :::
   ::: interact meter sure-scale
   pattern: C5-P1
@@ -70,19 +70,19 @@ template: |
     - { id: think, label: Think, value: 60 }
     - { id: sure, label: Sure, value: 100 }
   items:
-    - text: "Demo: picking blindly before seeing Clue K1."
+    - text: "Demo: picking blindly before seeing the locker check."
       answer: guess
       traps: { think: C5-T1, sure: C5-T1 }
     - text: "Seeing only a red mug owned by both suspects."
       answer: think
       acceptedStops: [guess]
       traps: { sure: C5-T1 }
-    - text: "Reading K1 and K2 together leaves zero rivals."
+    - text: "Reading both locker clues leaves zero rivals."
       answer: sure
       traps: { guess: C5-T2, think: C5-T2 }
   hints:
-    - "While two red-mug owners remain, never claim 100% Sure."
-    - "Once K1 and K2 leave zero rivals, pick Sure."
+    - "While two red-mug owners remain, never claim Sure."
+    - "Once both locker clues leave zero rivals, pick Sure."
   :::
 
   ## Prove {beat: prove}
@@ -104,13 +104,13 @@ instances:
       order: 125
       setting: airport
       scene: gate7-morning
-      rightBox: box_b2
-      wrongBox: box_a1
+      rightBox: "Box B2"
+      wrongBox: "Box A1"
   - id: SIDE-C4-C5-SCHOOL
     params:
       title: "Side Case: Locker Hunch"
       order: 126
       setting: school
       scene: canteen
-      rightBox: cubby_5
-      wrongBox: cubby_2
+      rightBox: "Cubby 5"
+      wrongBox: "Cubby 2"

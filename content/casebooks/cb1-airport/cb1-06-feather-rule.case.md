@@ -8,9 +8,10 @@ rank: R1
 setting: airport
 units: [D4]
 assesses: [D4.R1.a]
-minutes: 12
+minutes: 10
 cast: [watson, hasty, tomas, ali, mei, raj]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask which move safely follows from the feather rule without reversing it."
 
 world:
   people:

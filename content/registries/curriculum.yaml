@@ -596,14 +596,14 @@ units:
     formalName: Qualitative probability scale
     opensAt: R1
     card:
-      rule: "Place outcomes from Impossible (0%) to Likely to Certain (100%). Leave room for rare exceptions."
+      rule: "Place outcomes from Impossible to Likely to Certain. Leave room for rare exceptions."
       example: "Picking red from 9 red and 1 blue is Likely, never Certain."
     objectives:
       I3.R1.a: { rank: R1, text: "Place everyday claims accurately across Impossible, Possible, Likely, and Certain" }
     traps:
       I3-T1:
-        name: Treated a likely event as 100% certain
-        defaultFeedback: "Could the rare item still show up? If yes, it cannot be 100% Certain!"
+        name: Treated a likely event as certain
+        defaultFeedback: "Could the rare item still show up? If yes, it cannot be Certain!"
       I3-T2:
         name: Treated a possible event as impossible
         defaultFeedback: "Even a slim chance is still Possible — reserve Impossible for zero-chance cases."

@@ -8,9 +8,10 @@ rank: R1
 setting: airport
 units: [F1, F4, D1, D3, D4]
 assesses: [F1.R1.a, F4.R1.a, D1.R1.a, D3.R1.a, D4.R1.a]
-minutes: 15
+minutes: 14
 cast: [watson, hasty, bumble, nina, tomas, ali, mei, raj]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why two clues leave two suspects tied until Camera N arrives."
 
 world:
   people:
@@ -154,7 +155,7 @@ allowCantTell: true
 cantTellExpected: true
 :::
 @on wrong
-WATSON: Wait — both Mei AND Raj wear badges! Tap "Can't tell yet"!
+WATSON: Wait — both Mei AND Raj wear badges! We don't have enough clues to accuse anyone yet!
 @on correct
 WATSON: Smart detective! Never guess before Camera N arrives!
 @end

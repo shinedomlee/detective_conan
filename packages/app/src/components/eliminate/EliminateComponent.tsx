@@ -7,6 +7,7 @@ import {
   resolveExpectedSurvivors,
 } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
+import { AttributeChips } from "../shared/AttributeChips.js";
 
 const SUSPECT_COLORS: Record<string, { coat: string; skin: string; cap: string | null }> = {
   ali: { coat: "#BE123C", skin: "#FDE68A", cap: "#BE123C" },
@@ -33,6 +34,8 @@ function parseDraftEliminated(
 export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateConfig>> = ({
   config: rawConfig,
   mode,
+  hidePrompt,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -92,9 +95,14 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
     [config, world]
   );
 
+  const hintTargetIdx =
+    hintLevel >= 1 && hintLevel < 3 && mode !== "review"
+      ? (wrongIndices[0] ?? -1)
+      : -1;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }} data-testid="eliminate-board">
-      {config.promptKey && (
+      {!hidePrompt && config.promptKey && (
         <p style={{ margin: 0, fontWeight: 700, color: "var(--comic-muted)" }}>
           {resolveText(config.promptKey)}
         </p>
@@ -126,7 +134,7 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
               data-testid={`suspect-card-${entityId}`}
               aria-pressed={isEliminated}
               disabled={isReadOnly}
-              className="comic-panel-sm"
+              className={`comic-panel-sm${hintTargetIdx === idx && !isReadOnly ? " hint-target-highlight" : ""}`}
               onClick={() => toggleEntity(idx, entityId)}
               style={{
                 padding: "0.75rem",
@@ -237,9 +245,11 @@ export const EliminateComponent: React.FC<ComponentHostProps<CompiledEliminateCo
                   </div>
                 </div>
                 <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--comic-muted)", marginTop: "0.2rem" }}>
-                  {Object.entries(visibleAttrs)
-                    .map(([k, v]) => `${k}: ${String(v)}`)
-                    .join(" | ") || "No visible attributes yet"}
+                  {Object.keys(visibleAttrs).length > 0 ? (
+                    <AttributeChips attrs={Object.entries(visibleAttrs)} />
+                  ) : (
+                    "No visible attributes yet"
+                  )}
                 </div>
               </div>
             </button>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CompiledGridConfigSchema, type CompiledGridConfig } from "@dc/core";
 import { evaluateGrid, type GridMark } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
+import { DemoPointer } from "../shared/DemoPointer.js";
 
 function buildLockedCells(
   config: CompiledGridConfig,
@@ -48,6 +49,7 @@ export const GridComponent: React.FC<ComponentHostProps<CompiledGridConfig>> = (
   config: rawConfig,
   mode,
   hidePrompt,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -111,8 +113,11 @@ export const GridComponent: React.FC<ComponentHostProps<CompiledGridConfig>> = (
     const colLabel = config.cols.find((c) => c.id === solCol)?.labelKey ?? solCol;
     return (
       <div className="comic-panel-sm" style={{ padding: "1rem", background: "var(--comic-sky)" }} data-testid="grid-demo-board">
-        <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          Watson&apos;s worked example (grid row 1)
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+            Watson&apos;s worked example (grid row 1)
+          </div>
+          <DemoPointer label="Ticked here" />
         </div>
         <div className="comic-panel-sm" style={{ padding: "0.7rem", fontWeight: 700 }}>
           Tick (✓) <strong>{resolveText(firstRow.labelKey)}</strong> → <strong>{resolveText(colLabel)}</strong>, then cross out (✗) the other cells in that row and column.
@@ -206,8 +211,15 @@ export const GridComponent: React.FC<ComponentHostProps<CompiledGridConfig>> = (
               const rowLabel = resolveText(row.labelKey);
               const isWrong = wrongSet.has(rIdx);
               const isWorked = workedSet.has(rIdx);
+              const hintRowIdx =
+                hintLevel >= 1 && hintLevel < 3 && mode !== "review"
+                  ? wrongIndices[0] ??
+                    config.rows.findIndex(
+                      (r, i) => !workedSet.has(i) && !config.cols.some((c) => marks[`${r.id}:${c.id}`] === "tick")
+                    )
+                  : -1;
               return (
-                <tr key={row.id} className={isWrong ? "grid-row--wrong" : isWorked ? "grid-row--locked" : ""}>
+                <tr key={row.id} className={`${isWrong ? "grid-row--wrong" : isWorked ? "grid-row--locked" : ""} ${hintRowIdx === rIdx ? "hint-target-highlight" : ""}`}>
                   <th scope="row">
                     <div>{rowLabel}</div>
                     {isWrong && <span className="pill-badge pill-badge--crimson">Check row</span>}

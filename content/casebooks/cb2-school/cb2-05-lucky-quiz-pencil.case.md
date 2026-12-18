@@ -8,9 +8,10 @@ rank: R1
 setting: school
 units: [I3, I4]
 assesses: [I3.R1.a, I4.R1.a]
-minutes: 12
+minutes: 10
 cast: [watson, hasty, prof_lim, ali, mei]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why a rare Gold Owl stamp outweighs a common blue pen."
 
 world:
   people:
@@ -71,15 +72,15 @@ items:
     answer: impossible
     traps: { possible: I3-T2, likely: I3-T1, certain: I3-T1 }
 hints:
-  - "If 1 red pencil is still inside, is green 100% Certain?"
-  - "Zero yellow pens inside means Impossible (0%)."
+  - "If 1 red pencil is still inside, is green Certain?"
+  - "Zero yellow pens inside means Impossible."
 :::
 @on trap I3-T1
 WATSON: Wait — one red pencil is still in the box, so green cannot be Certain!
 @on trap I3-T2
 WATSON: There are zero yellow pens in that box, so it is Impossible!
 @on correct
-WATSON: Spot on! Rare exceptions stop 'Likely' from being 100% Certain.
+WATSON: Spot on! Rare exceptions stop 'Likely' from being Certain.
 @end
 
 ::: interact meter weight-meter

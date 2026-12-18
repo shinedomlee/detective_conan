@@ -8,15 +8,16 @@ rank: R1
 setting: school
 units: [I5, E1]
 assesses: [I5.R1.a, E1.R1.a]
-minutes: 12
+minutes: 9
 cast: [watson, hasty, prof_lim, sam, mei]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why a whistle before a click is coincidence, not a physical cause."
 
 world:
   people:
     sam: { pocket: whistle, foot: muddy }
     mei: { pocket: brass_key, foot: clean }
-  shown: [people.pocket]
+  shown: [people.foot]
   unknown:
     opener: { one_of: people }
   truth:
@@ -32,6 +33,10 @@ clues:
     source: saw
     by: prof_lim
     logic: "opener.pocket = 'brass_key'"
+  K2:
+    text: "Pocket check at the trophy desk: Sam had a whistle; Mei carried a brass key."
+    source: document
+    reveals: [people.pocket]
 ---
 
 ## Clicking Cabinet {beat: hook}
@@ -101,6 +106,7 @@ WATSON: Other locks stayed shut during gym whistles — rule broken!
 @on trap E1-T2
 WATSON: Clue K0 describes Hasty's whistle coincidence. Pick Clue K1!
 @on correct
+@clue K2
 WATSON: Now prove who opened the trophy cabinet with the key!
 @end
 

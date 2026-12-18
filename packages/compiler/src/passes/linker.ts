@@ -373,18 +373,24 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
     "venn@1",
     "segment@1",
     "timeline@1",
+    "suppose@1",
+    "choose@1",
     "link@1",
     "meter@1",
   ]);
+  const NON_LOCKING_DEMO_COMPONENTS = new Set(["choose@1", "suppose@1"]);
 
   function getDemoArrayField(componentId: string): string {
     if (componentId === "timeline@1") return "events";
     if (componentId === "link@1") return "solution";
+    if (componentId === "suppose@1") return "statements";
+    if (componentId === "choose@1") return "options";
     return "items";
   }
 
   // Resolve @demo forward links and mark locked item indices
   const demoTargets = new Map<BodyNodeAst, { interactId: string; demoItemIndex: number }>();
+  const seenDemoItemByInteract = new Map<string, Set<number>>();
   for (const { node } of demos) {
     const target = interactBlocks.get(node.interactId);
     if (!target) {
@@ -423,7 +429,8 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
       continue;
     }
     const itemIdx = node.itemNumber - 1;
-    if (target.demoLockedIndices.has(itemIdx)) {
+    const seenItems = seenDemoItemByInteract.get(node.interactId) ?? new Set<number>();
+    if (seenItems.has(itemIdx)) {
       diagnostics.push({
         code: "CC-03",
         severity: "error",
@@ -434,17 +441,21 @@ export function linkCasefile(ast: CasefileAst, registries: Registries): LinkResu
       });
       continue;
     }
-    target.demoLockedIndices.add(itemIdx);
+    seenItems.add(itemIdx);
+    seenDemoItemByInteract.set(node.interactId, seenItems);
     demoTargets.set(node, { interactId: node.interactId, demoItemIndex: itemIdx });
-    if (target.demoLockedIndices.size >= rawItems.length) {
-      diagnostics.push({
-        code: "CC-02",
-        severity: "error",
-        file,
-        line: node.span.line,
-        column: node.span.column,
-        message: `@demo locks every item in '${node.interactId}', leaving no unlocked items for Play.`,
-      });
+    if (!NON_LOCKING_DEMO_COMPONENTS.has(targetCompId)) {
+      target.demoLockedIndices.add(itemIdx);
+      if (target.demoLockedIndices.size >= rawItems.length) {
+        diagnostics.push({
+          code: "CC-02",
+          severity: "error",
+          file,
+          line: node.span.line,
+          column: node.span.column,
+          message: `@demo locks every item in '${node.interactId}', leaving no unlocked items for Play.`,
+        });
+      }
     }
   }
 

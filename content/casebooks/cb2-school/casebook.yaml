@@ -15,7 +15,7 @@ cases:
     summary: "Compare rival explanations for a wilted bean sprout and run one fair test."
   - id: CB2-03
     order: 3
-    file: cb2-03-noisy-hallway-rumor.case.md
+    file: cb2-03-veering-paper-glider.case.md
     summary: "Test paper-glider likenesses and update your causal map when new evidence arrives."
   - id: CB2-04
     order: 4

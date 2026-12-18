@@ -16,6 +16,7 @@ test.describe("M3 Multi-Pack Switcher, Side Practice, Watson Co-Play, Reasoning 
     await page.getByTestId("pack-tab-CB2").click();
     await expect(page.getByTestId("welcome-hero")).toContainText("Casebook 2 — Maple Primary School");
     await expect(page.getByTestId("case-card-CB2-01")).toBeVisible();
+    await expect(page.getByTestId("case-card-CB2-01")).toContainText("Case 9");
 
     await page.getByTestId("pack-tab-CB3").click();
     await expect(page.getByTestId("welcome-hero")).toContainText("Casebook 3 — Home Kitchen");
@@ -43,6 +44,10 @@ test.describe("M3 Multi-Pack Switcher, Side Practice, Watson Co-Play, Reasoning 
 
     await page.goto("/");
     await unlockAllCasesViaParentPin(page, "2468");
+    const coPlayToggle = page.getByTestId("coplay-session-toggle");
+    await expect(coPlayToggle).toHaveAttribute("aria-pressed", "false");
+    await coPlayToggle.click();
+    await expect(coPlayToggle).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("pack-tab-CB2").click();
     await page.getByTestId("play-case-CB2-01").click();
     await expect(page.getByTestId("stage-panel")).toBeVisible();
@@ -57,9 +62,10 @@ test.describe("M3 Multi-Pack Switcher, Side Practice, Watson Co-Play, Reasoning 
     await page.getByRole("button", { name: "Got it — my turn" }).click();
     await advanceDialogue(page);
 
-    // Interact 1: choose@1 (volcano-rule) — Watson Co-Play shows cue on play step (PV-07)
+    // Interact 1: choose@1 (volcano-rule) — Watson Co-Play shows cue on play step & clues are numbered cleanly
     await expect(page.getByTestId("choose-board")).toBeVisible();
     await expect(page.getByTestId("watson-coplay-cue")).toBeVisible();
+    await expect(page.getByTestId("choose-clue-K1")).toContainText(/Clue \d+:/);
     // Deliberately submit wrong rule once to trigger E1-T1 for Side Practice recommendation
     await page.getByTestId("choose-option-rule_ribbon").click();
     await page.getByTestId("choose-clue-K1").click();
@@ -88,13 +94,16 @@ test.describe("M3 Multi-Pack Switcher, Side Practice, Watson Co-Play, Reasoning 
     await page.getByTestId("accuse-conf-sure").click();
     await page.getByTestId("accuse-submit-btn").click();
 
-    // Sam celebration -> @card E1 -> @card E2 -> @carry -> End
+    // Sam celebration -> @card E1 ("Next Casebook Card") -> @card E2 ("Continue to Take-Home Tip") -> @carry -> End
     await advanceDialogue(page);
+    await expect(page.getByTestId("wrap-continue-btn")).toHaveText("Next Casebook Card");
     await page.getByTestId("wrap-continue-btn").click();
+    await expect(page.getByTestId("wrap-continue-btn")).toHaveText("Continue to Take-Home Tip");
     await page.getByTestId("wrap-continue-btn").click();
     await page.getByTestId("wrap-continue-btn").click();
 
-    await expect(page.getByRole("heading", { name: "Case CB2-01 Complete!" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "The Foaming Volcano Tray — Case Solved!" })).toBeVisible();
+    await expect(page.getByTestId("kid-autopsy-recap")).toBeVisible();
 
     // Open Reasoning Autopsy tab
     await page.getByTestId("wrap-autopsy-btn").click();
@@ -105,11 +114,13 @@ test.describe("M3 Multi-Pack Switcher, Side Practice, Watson Co-Play, Reasoning 
     await expect(page.getByTestId("autopsy-step-cause-links")).toBeVisible();
     await expect(page.getByTestId("autopsy-step-accuse_culprit")).toContainText("clear");
 
-    // Open Parent Dashboard -> verify Calibration, History columns (PV-04), Weekly Carry (PV-05), and launch Side Practice
+    // Open Parent Peek (PIN-gated) -> Full Parent Dashboard -> Calibration, History columns (PV-04), Weekly Carry (PV-05), and Side Practice launch
     await page.getByTestId("wrap-parent-btn").click();
-    await page.getByTestId("wrap-open-parent-dashboard-btn").click();
+    await expect(page.getByTestId("parent-pin-dialog")).toBeVisible();
     await page.getByTestId("parent-pin-input").fill("2468");
     await page.getByTestId("pin-submit-btn").click();
+    await expect(page.getByTestId("parent-peek-panel")).toBeVisible();
+    await page.getByTestId("wrap-open-parent-dashboard-btn").click();
     await expect(page.getByTestId("parent-dashboard")).toBeVisible();
 
     await page.getByTestId("parent-tab-check").click();

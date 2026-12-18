@@ -294,4 +294,56 @@ describe("buildCasebookCatalog & filterCatalogCases", () => {
     expect(stillUnlocked.get("SIDE-F1-SCHOOL")?.locked).toBe(false);
     expect(stillUnlocked.get("CB1-02")?.locked).toBe(true);
   });
+
+  it("applies global case offsets and blocks check-pack replay unless allowed", () => {
+    const offsetView = buildCasebookCatalog({
+      manifest: SAMPLE_MANIFEST,
+      registries: SAMPLE_REGISTRIES,
+      snapshots: new Map(),
+      earnedCards: [],
+      caseNumberOffset: 8,
+    });
+    expect(offsetView.cases[0]?.order).toBe(1);
+    expect(offsetView.cases[0]?.globalOrder).toBe(9);
+    expect(offsetView.cases[1]?.globalOrder).toBe(13);
+
+    const checkManifest: PackManifest = {
+      formatVersion: "0.1",
+      packId: "CHECK-R1",
+      title: "Checks",
+      rank: "R1",
+      setting: "school",
+      kind: "check",
+      cases: [
+        { id: "CHECK-R1-PRE", order: 1, file: "pre.case.json", sha256: "a".repeat(64) },
+        { id: "CHECK-R1-POST", order: 2, file: "post.case.json", sha256: "b".repeat(64) },
+      ],
+    };
+    const donePre = new Map<string, VMSnapshot>([
+      ["CHECK-R1-PRE", makeSnapshot({ caseId: "CHECK-R1-PRE", completed: true })],
+    ]);
+    const lockPost = new Map([
+      ["CHECK-R1-POST", { locked: true, reason: "Finish CB3-05 first" }],
+    ]);
+    const blocked = buildCasebookCatalog({
+      manifest: checkManifest,
+      registries: SAMPLE_REGISTRIES,
+      snapshots: donePre,
+      earnedCards: [],
+      lockMap: lockPost,
+    });
+    expect(blocked.cases[0]?.replayBlocked).toBe(true);
+    expect(blocked.resumeCaseId).toBeNull();
+
+    const allowed = buildCasebookCatalog({
+      manifest: checkManifest,
+      registries: SAMPLE_REGISTRIES,
+      snapshots: donePre,
+      earnedCards: [],
+      lockMap: lockPost,
+      allowCheckReplay: true,
+    });
+    expect(allowed.cases[0]?.replayBlocked).toBeUndefined();
+    expect(allowed.resumeCaseId).toBe("CHECK-R1-PRE");
+  });
 });

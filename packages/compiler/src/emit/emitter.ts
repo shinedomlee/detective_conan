@@ -360,7 +360,9 @@ export function emitCaseProgram(
               ];
 
         const fallbackTraps = new Map<string, string>();
-        collectFallbackTraps(linkedInt.component, linkedInt.config, registries, fallbackTraps);
+        if (fm.kind !== "check") {
+          collectFallbackTraps(linkedInt.component, linkedInt.config, registries, fallbackTraps);
+        }
 
         const outcomesMap: Record<string, string> = {};
         emit(
@@ -382,7 +384,7 @@ export function emitCaseProgram(
         emitOutcomeHandlers(
           node.outcomes,
           outcomesMap,
-          retryLabel,
+          fm.kind === "check" ? afterLabel : retryLabel,
           afterLabel,
           beat,
           node.span.line,

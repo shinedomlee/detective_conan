@@ -87,7 +87,7 @@ describe("Pure Step VM (stepVm)", () => {
     state = reduceVM(state, { type: "ADVANCE" }, program, policy, { clock }).state;
     expect(program.program[state.pc]?.op).toBe("interact");
     expect(state.interactionState?.attempts).toBe(1);
-    expect(state.interactionState?.wrongIndices).toEqual([5]);
+    expect(state.interactionState?.wrongIndices).toEqual([4]);
     expect(state.activeFeedback?.trap).toBe("F1-T1");
     expect(
       (state.interactionState?.draft as { assignments: Record<number, string> }).assignments
@@ -555,5 +555,67 @@ describe("Pure Step VM (stepVm)", () => {
       policy
     ).state;
     expect(linkWorked.interactionState?.draft).toEqual({ edges: [{ from: "a", to: "b" }] });
+  });
+
+  it("advances check-pack questions without trap coaching or retry when wrong", () => {
+    const templateProg = loadCase1Program();
+    const checkProg: CaseProgramV1 = {
+      ...templateProg,
+      header: { ...templateProg.header, id: "CHECK-R1-PRE", kind: "check" },
+      strings: {
+        ...templateProg.strings,
+        "b.saw": "Saw it",
+        "b.thinks": "Thinks it",
+        "i.1": "A red hat",
+      },
+      program: [
+        {
+          op: "interact",
+          id: "chk-1",
+          component: "classify@1",
+          assesses: ["F1.R1.a"],
+          mode: "play",
+          config: {
+            variant: "bins",
+            bins: [
+              { id: "saw", labelKey: "b.saw" },
+              { id: "thinks", labelKey: "b.thinks" },
+            ],
+            items: [{ textKey: "i.1", answer: "saw", traps: { thinks: "F1-T2" } }],
+          },
+          hints: [],
+          outcomes: { "trap:F1-T2": "after_1", wrong: "after_1", else: "after_1", correct: "after_1" },
+        },
+        { op: "end" },
+      ],
+      labels: { after_1: 1 },
+      sourceMap: { "0": { file: "check.case.md", line: 1, beat: "try" } },
+    };
+    const policy = getTeachingPolicy("R1");
+    const init = initVM({ profileId: "chris", program: checkProg, policy });
+    const res = reduceVM(
+      init.state,
+      {
+        type: "SUBMIT_INTERACTION",
+        result: {
+          status: "wrong",
+          traps: ["F1-T2"],
+          answer: { assignments: { 0: "thinks" } },
+          attempts: 1,
+          hintsUsed: 0,
+          durationMs: 100,
+        },
+      },
+      checkProg,
+      policy
+    );
+    expect(res.state.completed).toBe(true);
+    expect(res.state.interactionState).toBeNull();
+    expect(res.state.activeFeedback).toBeNull();
+    expect(
+      res.effects.some(
+        (e) => e.type === "EMIT_EVENT" && e.event.status === "wrong" && e.event.traps.includes("F1-T2")
+      )
+    ).toBe(true);
   });
 });

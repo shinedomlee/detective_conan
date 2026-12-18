@@ -34,7 +34,7 @@ import {
   type StoragePort,
 } from "@dc/adapters";
 import { AVAILABLE_COMPONENTS, preloadCaseComponents } from "../host/componentRegistry.js";
-import { computeCaseLockMap, type CaseLockStatus } from "../welcome/caseCatalog.js";
+import { computeCaseLockMap, isCheckReplayBlocked, type CaseLockStatus } from "../welcome/caseCatalog.js";
 
 const DEFAULT_PROFILE_ID = "chris";
 
@@ -503,16 +503,24 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         setAllSnapshotsByCaseId(allProgress.snapshotsByCaseId);
         setSolvedCaseIds(allProgress.solvedCaseIds);
 
+        const unlockAllInit = Boolean(profile.settings.unlockAllCases) || isDebugQueryBypass();
         const initialLocks = computeCaseLockMap(
           manifestsByPackId,
           new Map(Object.entries(allProgress.snapshotsByCaseId)),
-          Boolean(profile.settings.unlockAllCases) || isDebugQueryBypass(),
+          unlockAllInit,
           new Set(allProgress.solvedCaseIds)
         );
 
         const requestedCaseId = readRequestedCaseId();
         const isRequestedUnlocked =
-          requestedCaseId !== null && initialLocks.get(requestedCaseId)?.locked !== true;
+          requestedCaseId !== null &&
+          initialLocks.get(requestedCaseId)?.locked !== true &&
+          !isCheckReplayBlocked(
+            requestedCaseId,
+            manifestsByPackId,
+            allProgress.snapshotsByCaseId,
+            unlockAllInit
+          );
         let activeManifest = defaultManifest;
         if (requestedCaseId && isRequestedUnlocked) {
           const owningManifest = [...manifestsByPackId.values()].find((m) =>
@@ -590,14 +598,22 @@ export function useCaseSession(deps: UseCaseSessionDeps = {}) {
         try {
           const progress = await loadAllCatalogProgress(storage, meta.profile.id, meta.manifestsByPackId);
           setSolvedCaseIds(progress.solvedCaseIds);
+          const unlockAllPop = Boolean(meta.profile.settings.unlockAllCases) || isDebugQueryBypass();
           const locks = computeCaseLockMap(
             meta.manifestsByPackId,
             new Map(Object.entries(progress.snapshotsByCaseId)),
-            Boolean(meta.profile.settings.unlockAllCases) || isDebugQueryBypass(),
+            unlockAllPop,
             new Set(progress.solvedCaseIds)
           );
           const owningManifest =
-            requestedCaseId && locks.get(requestedCaseId)?.locked !== true
+            requestedCaseId &&
+            locks.get(requestedCaseId)?.locked !== true &&
+            !isCheckReplayBlocked(
+              requestedCaseId,
+              meta.manifestsByPackId,
+              progress.snapshotsByCaseId,
+              unlockAllPop
+            )
               ? [...meta.manifestsByPackId.values()].find((m) =>
                   m.cases.some((c) => c.id === requestedCaseId)
                 )

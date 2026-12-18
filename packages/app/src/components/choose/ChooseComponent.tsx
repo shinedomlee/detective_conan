@@ -3,6 +3,7 @@ import { CompiledChooseConfigSchema, type CompiledChooseConfig } from "@dc/core"
 import { evaluateChoose } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
 import { t } from "../../i18n/uiStrings.js";
+import { DemoPointer } from "../shared/DemoPointer.js";
 
 interface ChooseDraft {
   selectedOptionId: string | null;
@@ -47,7 +48,9 @@ function parseChooseDraft(
 export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>> = ({
   config: rawConfig,
   mode,
+  demoItemIndex = 0,
   hidePrompt,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -95,33 +98,22 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
   );
 
   if (mode === "demo") {
-    const ansOpt = config.options.find((o) => o.id === config.answer) ?? config.options[0]!;
-    const demoClueId = pickPreferredSupportClue(
-      config.validSupportClues,
-      context?.revealedClues,
-      config.evidence?.map((e) => e.id)
-    );
-    const demoClueText = demoClueId
-      ? (cluePool.find((c) => c.id === demoClueId)?.text ??
-        (context?.world?.clues[demoClueId]
-          ? resolveText(context.world.clues[demoClueId]!.textKey)
-          : demoClueId))
-      : null;
+    const demoOpt = config.options[demoItemIndex] ?? config.options[0]!;
     return (
       <div
         className="comic-panel-sm"
         style={{ padding: "1rem", background: "var(--comic-sky)" }}
         data-testid="choose-demo-board"
       >
-        <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          {t("choose.demoTitle")}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+            {t("choose.demoTitle")}
+          </div>
+          <DemoPointer label="Check against clues" />
         </div>
         <div className="comic-panel-sm" style={{ padding: "0.75rem", fontWeight: 700 }}>
-          {t("choose.bestMatch")}: &ldquo;{resolveText(ansOpt.textKey)}&rdquo;
-          {requiresSupport && demoClueText
-            ? ` (${t("choose.backedBy")}: "${demoClueText}")`
-            : ""}
-          .
+          Check option {demoItemIndex + 1}: &ldquo;{resolveText(demoOpt.textKey)}&rdquo; &mdash; compare it with every clue on your Clue Board
+          {requiresSupport ? ", then attach the clue card that proves your winning match" : ""}.
         </div>
         <div style={{ marginTop: "0.9rem", display: "flex", justifyContent: "flex-end" }}>
           <button
@@ -131,7 +123,7 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
               onSubmit({
                 status: "correct",
                 traps: [],
-                answer: { demoItemIndex: 0 },
+                answer: { demoItemIndex },
                 attempts: 1,
                 hintsUsed: 0,
                 durationMs: 0,
@@ -185,6 +177,18 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
   };
   const expectedClueId = config.validSupportClues?.[0];
 
+  const missingSupportOnly =
+    requiresSupport &&
+    draft.selectedOptionId === config.answer &&
+    (!draft.supportClueId || !validSupportSet.has(draft.supportClueId)) &&
+    wrongIndices.length > 0;
+  const cluePanelHighlight =
+    hintLevel >= 1 &&
+    hintLevel < 3 &&
+    !isLocked &&
+    (missingSupportOnly ||
+      (requiresSupport && draft.selectedOptionId === config.answer && !draft.supportClueId));
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }} data-testid="choose-board">
       {!hidePrompt && (
@@ -221,13 +225,19 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
           const text = resolveText(opt.textKey);
           const isPicked = draft.selectedOptionId === opt.id;
           const isAnswer = opt.id === config.answer;
-          const isWrong = wrongSet.has(idx);
+          const isWrong = wrongSet.has(idx) && !(missingSupportOnly && isAnswer);
+          const hintFocus =
+            hintLevel >= 1 &&
+            hintLevel < 3 &&
+            !isLocked &&
+            !missingSupportOnly &&
+            wrongIndices[0] === idx;
 
           return (
             <div
               key={opt.id}
               data-testid={`choose-card-${opt.id}`}
-              className={`comic-panel-sm choose-card ${isPicked ? "draggable-card--selected" : ""} ${isWrong ? "draggable-card--wrong" : ""}`}
+              className={`comic-panel-sm choose-card ${isPicked ? "draggable-card--selected" : ""} ${isWrong ? "draggable-card--wrong" : ""} ${hintFocus ? "hint-target-highlight" : ""}`}
             >
               <button
                 type="button"
@@ -264,7 +274,11 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
       </div>
 
       {requiresSupport && (
-        <div className="comic-panel-sm" style={{ padding: "0.8rem", background: "var(--comic-tint)" }}>
+        <div
+          data-testid="choose-clue-panel"
+          className={`comic-panel-sm ${cluePanelHighlight ? "hint-target-highlight" : ""}`}
+          style={{ padding: "0.8rem", background: "var(--comic-tint)" }}
+        >
           <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
             {t("choose.attachClue")}
           </div>
@@ -274,7 +288,7 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
             </div>
           ) : (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-              {cluePool.map((clue) => {
+              {cluePool.map((clue, cIdx) => {
                 const selected = draft.supportClueId === clue.id;
                 const isValidClue = validSupportSet.has(clue.id);
                 return (
@@ -288,7 +302,7 @@ export const ChooseComponent: React.FC<ComponentHostProps<CompiledChooseConfig>>
                     style={{ textAlign: "left" }}
                     onClick={() => updateDraft({ supportClueId: clue.id })}
                   >
-                    <strong>{clue.id}:</strong> {clue.text}
+                    <strong>Clue {cIdx + 1}:</strong> {clue.text}
                     {mode === "review" && isValidClue ? " ✓" : ""}
                   </button>
                 );

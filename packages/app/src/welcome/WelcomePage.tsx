@@ -8,7 +8,6 @@ import type {
   RuntimeRegistries,
   VMSnapshot,
 } from "@dc/core";
-import { BackupControls } from "../shell/BackupControls.js";
 import { IpadInstallBanner } from "../shell/IpadInstallBanner.js";
 import { TopBar } from "../shell/TopBar.js";
 import {
@@ -28,6 +27,9 @@ export interface WelcomePageProps {
   registries: RuntimeRegistries;
   snapshotsByCaseId: Record<string, VMSnapshot>;
   lockMap?: ReadonlyMap<string, CaseLockStatus>;
+  caseNumberOffset?: number;
+  allowCheckReplay?: boolean;
+  coPlayActive?: boolean;
   earnedCards: readonly EarnedCardRecord[];
   isSpeaking: boolean;
   storageWarning: string | null;
@@ -36,15 +38,15 @@ export interface WelcomePageProps {
   onDismissStorageWarning: () => void;
   onUnlockSpeech: () => void;
   onToggleReadAloud: () => void;
+  onToggleCoPlayActive?: () => void;
   onChangeTextSize: (size: "s" | "m" | "l") => void;
   onSwitchProfile: (profileId: string) => void;
   onSelectPack?: (packId: string) => void;
   onOpenParentDashboard: () => void;
   onOpenCase: (caseId: string) => void;
-  onExportBackup: () => void;
 }
 
-function renderStatusBadge(item: CaseCatalogEntry): React.ReactNode {
+function renderStatusBadge(item: CaseCatalogEntry, kind?: PackManifest["kind"]): React.ReactNode {
   if (!item.playable) {
     return <span className="status-pill status-pill--locked">Coming Soon</span>;
   }
@@ -52,6 +54,9 @@ function renderStatusBadge(item: CaseCatalogEntry): React.ReactNode {
     return <span className="status-pill status-pill--locked">Locked</span>;
   }
   if (item.status === "completed") {
+    if (kind === "check") {
+      return <span className="status-pill status-pill--done">Completed</span>;
+    }
     return (
       <span className="status-pill status-pill--done">
         Solved ({item.stars ?? 3}/3 stars)
@@ -61,23 +66,87 @@ function renderStatusBadge(item: CaseCatalogEntry): React.ReactNode {
   if (item.status === "in_progress") {
     return (
       <span className="status-pill status-pill--active">
-        In Progress ({item.stars ?? 3}/3 stars · {item.cluesFound} clues)
+        {kind === "check"
+          ? "In Progress"
+          : `In Progress (${item.stars ?? 3}/3 stars · ${item.cluesFound} clues)`}
       </span>
     );
   }
   return <span className="status-pill status-pill--ready">Ready to Play</span>;
 }
 
-function getPlayButtonLabel(item: CaseCatalogEntry): string {
-  if (item.status === "in_progress") return "Continue Case";
+function getPlayButtonLabel(item: CaseCatalogEntry, kind?: PackManifest["kind"]): string {
+  if (item.status === "in_progress") return kind === "check" ? "Continue Check" : "Continue Case";
   if (item.status === "completed") return "Review / Replay";
-  return "Play Case";
+  return kind === "check" ? "Start Check" : "Play Case";
 }
 
-function getHeroCtaLabel(item: CaseCatalogEntry): string {
-  if (item.status === "in_progress") return `Continue Case ${item.order}: ${item.title}`;
-  if (item.status === "completed") return `Review / Replay Case ${item.order}: ${item.title}`;
-  return `Start Case ${item.order}: ${item.title}`;
+function formatCatalogNumber(item: CaseCatalogEntry, kind?: PackManifest["kind"]): string {
+  if (kind === "check") return `Check ${item.order}`;
+  if (kind === "side") return `Practice ${item.order}`;
+  return `Case ${item.globalOrder}`;
+}
+
+function getHeroCtaLabel(item: CaseCatalogEntry, kind?: PackManifest["kind"]): string {
+  const numLabel = formatCatalogNumber(item, kind);
+  if (item.status === "in_progress") return `Continue ${numLabel}: ${item.title}`;
+  if (item.status === "completed") return `Review / Replay ${numLabel}: ${item.title}`;
+  return `Start ${numLabel}: ${item.title}`;
+}
+
+function renderSettingHeroArt(setting: string, kind?: PackManifest["kind"]): React.ReactNode {
+  if (kind === "check" || kind === "side") {
+    return (
+      <svg viewBox="0 0 180 128" width="180" height="128">
+        <rect x="4" y="4" width="172" height="120" rx="14" fill="#FEF3C7" stroke="#0F172A" strokeWidth="3" />
+        <rect x="46" y="20" width="88" height="92" rx="8" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
+        <rect x="70" y="14" width="40" height="14" rx="5" fill="#F59E0B" stroke="#0F172A" strokeWidth="2" />
+        <line x1="60" y1="44" x2="120" y2="44" stroke="#0F172A" strokeWidth="2.5" strokeLinecap="round" />
+        <polyline points="60,64 68,72 82,56" fill="none" stroke="#16A34A" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <line x1="90" y1="64" x2="120" y2="64" stroke="#64748B" strokeWidth="2.5" strokeLinecap="round" />
+        <polyline points="60,86 68,94 82,78" fill="none" stroke="#16A34A" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <line x1="90" y1="86" x2="120" y2="86" stroke="#64748B" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (setting === "school") {
+    return (
+      <svg viewBox="0 0 180 128" width="180" height="128">
+        <rect x="4" y="4" width="172" height="120" rx="14" fill="#DCFCE7" stroke="#0F172A" strokeWidth="3" />
+        <rect x="20" y="20" width="110" height="64" rx="6" fill="#065F46" stroke="#0F172A" strokeWidth="2.5" />
+        <path d="M36 46 Q56 32 76 48 T112 44" fill="none" stroke="#FEF3C7" strokeWidth="2.5" strokeLinecap="round" />
+        <rect x="34" y="90" width="90" height="14" rx="4" fill="#FDE68A" stroke="#0F172A" strokeWidth="2" />
+        <circle cx="140" cy="74" r="18" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
+        <line x1="152" y1="88" x2="164" y2="102" stroke="#0F172A" strokeWidth="4" strokeLinecap="round" />
+        <circle cx="140" cy="74" r="7" fill="#93C5FD" />
+      </svg>
+    );
+  }
+  if (setting === "kitchen") {
+    return (
+      <svg viewBox="0 0 180 128" width="180" height="128">
+        <rect x="4" y="4" width="172" height="120" rx="14" fill="#FFEDD5" stroke="#0F172A" strokeWidth="3" />
+        <path d="M12 96 L168 96" stroke="#0F172A" strokeWidth="2.5" />
+        <path d="M52 54 C40 54 38 34 56 30 C64 16 96 16 104 30 C122 34 120 54 108 54 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
+        <rect x="56" y="54" width="48" height="16" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
+        <circle cx="132" cy="72" r="20" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
+        <line x1="132" y1="72" x2="132" y2="58" stroke="#DC2626" strokeWidth="2.5" strokeLinecap="round" />
+        <line x1="132" y1="72" x2="142" y2="76" stroke="#0F172A" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 180 128" width="180" height="128">
+      <rect x="4" y="4" width="172" height="120" rx="14" fill="#DBEAFE" stroke="#0F172A" strokeWidth="3" />
+      <path d="M10 92 L170 92" stroke="#0F172A" strokeWidth="2.5" />
+      <rect x="24" y="44" width="38" height="48" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
+      <rect x="30" y="52" width="26" height="12" rx="2" fill="#93C5FD" stroke="#0F172A" strokeWidth="2" />
+      <path d="M68 62 L152 44 L144 58 L156 64 L106 72 L96 84 L86 72 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" strokeLinejoin="round" />
+      <circle cx="122" cy="30" r="14" fill="#FEF3C7" stroke="#0F172A" strokeWidth="2.5" />
+      <line x1="132" y1="40" x2="144" y2="52" stroke="#0F172A" strokeWidth="3.5" strokeLinecap="round" />
+      <circle cx="122" cy="30" r="5" fill="#1D4ED8" />
+    </svg>
+  );
 }
 
 export const WelcomePage: React.FC<WelcomePageProps> = ({
@@ -88,6 +157,9 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
   registries,
   snapshotsByCaseId,
   lockMap,
+  caseNumberOffset = 0,
+  allowCheckReplay = false,
+  coPlayActive = false,
   earnedCards,
   isSpeaking,
   storageWarning,
@@ -96,12 +168,12 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
   onDismissStorageWarning,
   onUnlockSpeech,
   onToggleReadAloud,
+  onToggleCoPlayActive,
   onChangeTextSize,
   onSwitchProfile,
   onSelectPack,
   onOpenParentDashboard,
   onOpenCase,
-  onExportBackup,
 }) => {
   const [pillarFilter, setPillarFilter] = useState<PillarId | "all">("all");
 
@@ -112,9 +184,11 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
       registries,
       snapshots: map,
       earnedCards,
+      caseNumberOffset,
+      allowCheckReplay,
       ...(lockMap ? { lockMap } : {}),
     });
-  }, [earnedCards, lockMap, manifest, registries, snapshotsByCaseId]);
+  }, [allowCheckReplay, caseNumberOffset, earnedCards, lockMap, manifest, registries, snapshotsByCaseId]);
 
   const orderedCatalogPacks = useMemo(() => {
     if (!catalogPacks) return undefined;
@@ -225,7 +299,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                 Step 1: Complete Before Check (CHECK-R1-PRE)
               </div>
               <div style={{ fontSize: "0.86rem", fontWeight: 600 }}>
-                Take the short 12-question baseline first to unlock Casebook 1 &amp; Side Practice.
+                Take the short 14-question baseline first to unlock Casebook 1 &amp; Side Practice.
               </div>
             </div>
             <button
@@ -274,7 +348,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                 {catalog.completedCount} solved
               </span>
               <span className="welcome-stat-chip">
-                {catalog.earnedCardsCount} Casebook cards
+                {catalog.earnedCardsCount} {catalog.earnedCardsCount === 1 ? "Casebook card" : "Casebook cards"}
               </span>
             </div>
 
@@ -286,7 +360,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                   data-testid="welcome-hero-cta"
                   onClick={() => onOpenCase(resumeCase.id)}
                 >
-                  {getHeroCtaLabel(resumeCase)}
+                  {getHeroCtaLabel(resumeCase, manifest.kind)}
                 </button>
               )}
 
@@ -315,6 +389,22 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                 </select>
               )}
 
+              {profile.settings.watsonCoPlay !== false && onToggleCoPlayActive && (
+                <button
+                  type="button"
+                  className="control-btn"
+                  data-testid="coplay-session-toggle"
+                  aria-pressed={coPlayActive}
+                  style={{
+                    background: coPlayActive ? "var(--comic-amber-soft)" : undefined,
+                    borderColor: coPlayActive ? "var(--comic-ink)" : undefined,
+                  }}
+                  onClick={onToggleCoPlayActive}
+                >
+                  {coPlayActive ? "Grown-Up Co-Play On" : "Solo Kid Mode"}
+                </button>
+              )}
+
               <button
                 type="button"
                 className="comic-btn comic-btn--ghost"
@@ -327,16 +417,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
           </div>
 
           <div className="welcome-hero__art" aria-hidden="true">
-            <svg viewBox="0 0 180 128" width="180" height="128">
-              <rect x="4" y="4" width="172" height="120" rx="14" fill="#DBEAFE" stroke="#0F172A" strokeWidth="3" />
-              <path d="M10 92 L170 92" stroke="#0F172A" strokeWidth="2.5" />
-              <rect x="24" y="44" width="38" height="48" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
-              <rect x="30" y="52" width="26" height="12" rx="2" fill="#93C5FD" stroke="#0F172A" strokeWidth="2" />
-              <path d="M68 62 L152 44 L144 58 L156 64 L106 72 L96 84 L86 72 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" strokeLinejoin="round" />
-              <circle cx="122" cy="30" r="14" fill="#FEF3C7" stroke="#0F172A" strokeWidth="2.5" />
-              <line x1="132" y1="40" x2="144" y2="52" stroke="#0F172A" strokeWidth="3.5" strokeLinecap="round" />
-              <circle cx="122" cy="30" r="5" fill="#1D4ED8" />
-            </svg>
+            {renderSettingHeroArt(manifest.setting, manifest.kind)}
           </div>
         </section>
 
@@ -376,9 +457,9 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
               <header className="case-card__header">
                 <div className="case-card__meta">
                   <span className="case-card__num">
-                    Case {item.order} · ~{item.minutes} min
+                    {formatCatalogNumber(item, manifest.kind)} · ~{item.minutes} min
                   </span>
-                  {renderStatusBadge(item)}
+                  {renderStatusBadge(item, manifest.kind)}
                 </div>
                 <h3 className="case-card__title">{item.title}</h3>
               </header>
@@ -438,15 +519,21 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
 
               <footer className="case-card__footer">
                 {item.playable && !item.locked ? (
-                  <button
-                    type="button"
-                    className="comic-btn comic-btn--primary"
-                    style={{ width: "100%" }}
-                    data-testid={`play-case-${item.id}`}
-                    onClick={() => onOpenCase(item.id)}
-                  >
-                    {getPlayButtonLabel(item)}
-                  </button>
+                  item.replayBlocked ? (
+                    <div className="locked-pill" data-testid={`completed-check-${item.id}`}>
+                      <span>Check Completed</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="comic-btn comic-btn--primary"
+                      style={{ width: "100%" }}
+                      data-testid={`play-case-${item.id}`}
+                      onClick={() => onOpenCase(item.id)}
+                    >
+                      {getPlayButtonLabel(item, manifest.kind)}
+                    </button>
+                  )
                 ) : (
                   <div className="locked-pill" data-testid={`locked-case-${item.id}`}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -461,13 +548,6 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
           ))}
         </section>
 
-        <section className="comic-panel-sm welcome-backup-bar" aria-label="Save backup">
-          <span className="welcome-backup-label">Local iPad &amp; browser save backup (restore is in Parent View)</span>
-          <BackupControls
-            importAriaLabel="Export save JSON on welcome page"
-            onExportBackup={onExportBackup}
-          />
-        </section>
       </main>
     </div>
   );

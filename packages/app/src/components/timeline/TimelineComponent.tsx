@@ -3,6 +3,7 @@ import { CompiledTimelineConfigSchema, type CompiledTimelineConfig } from "@dc/c
 import { evaluateTimeline } from "@dc/engine";
 import { usePickOrDrag } from "../../host/usePickOrDrag.js";
 import type { ComponentHostProps } from "../../host/types.js";
+import { DemoPointer } from "../shared/DemoPointer.js";
 
 function parseTimelineDraft(
   config: CompiledTimelineConfig,
@@ -43,6 +44,7 @@ export const TimelineComponent: React.FC<ComponentHostProps<CompiledTimelineConf
   mode,
   demoItemIndex = 0,
   hidePrompt,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -144,8 +146,11 @@ export const TimelineComponent: React.FC<ComponentHostProps<CompiledTimelineConf
       : `Step ${demoEv.position + 1}`;
     return (
       <div className="comic-panel-sm" style={{ padding: "1rem", background: "var(--comic-sky)" }} data-testid="timeline-demo-board">
-        <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          Watson&apos;s worked example (anchor event)
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+            Watson&apos;s worked example (anchor event)
+          </div>
+          <DemoPointer label="Anchored here" />
         </div>
         <div className="comic-panel-sm" style={{ padding: "0.7rem", fontWeight: 700 }}>
           &ldquo;{resolveText(demoEv.textKey)}&rdquo; belongs at <strong>{slotLabel}</strong>.
@@ -181,6 +186,12 @@ export const TimelineComponent: React.FC<ComponentHostProps<CompiledTimelineConf
     });
   };
 
+  const hintTargetIdx =
+    hintLevel >= 1 && hintLevel < 3
+      ? wrongIndices[0] ??
+        config.events.findIndex((e, i) => !e.locked && !workedSet.has(i) && placements[e.id] === undefined)
+      : -1;
+
   const renderEventCard = (evIdx: number, inSlot: boolean) => {
     const ev = config.events[evIdx]!;
     const text = resolveText(ev.textKey);
@@ -188,6 +199,7 @@ export const TimelineComponent: React.FC<ComponentHostProps<CompiledTimelineConf
     const isReadOnly = isLocked || mode === "review";
     const isWrong = wrongSet.has(evIdx);
     const isSelected = selectedId === ev.id;
+    const isHintTarget = hintTargetIdx === evIdx && !isReadOnly;
     const expectedSlotLabel = config.slotKeys?.[ev.position]
       ? resolveText(config.slotKeys[ev.position]!)
       : `Slot ${ev.position + 1}`;
@@ -197,7 +209,7 @@ export const TimelineComponent: React.FC<ComponentHostProps<CompiledTimelineConf
       <div
         key={ev.id}
         data-testid={`timeline-event-${ev.id}`}
-        className={`draggable-card ${isSelected ? "draggable-card--selected" : ""} ${isWrong ? "draggable-card--wrong" : ""} ${isLocked ? "draggable-card--locked" : ""}`}
+        className={`draggable-card ${isSelected ? "draggable-card--selected" : ""} ${isWrong ? "draggable-card--wrong" : ""} ${isLocked ? "draggable-card--locked" : ""} ${isHintTarget ? "hint-target-highlight" : ""}`}
       >
         <button
           type="button"

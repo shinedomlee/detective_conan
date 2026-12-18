@@ -3,6 +3,7 @@ import { CompiledSupposeConfigSchema, type CompiledSupposeConfig } from "@dc/cor
 import { evaluateSuppose } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
 import { t } from "../../i18n/uiStrings.js";
+import { DemoPointer } from "../shared/DemoPointer.js";
 
 function parseSupposeDraft(
   config: CompiledSupposeConfig,
@@ -17,7 +18,9 @@ function parseSupposeDraft(
 export const SupposeComponent: React.FC<ComponentHostProps<CompiledSupposeConfig>> = ({
   config: rawConfig,
   mode,
+  demoItemIndex = 0,
   hidePrompt,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -48,20 +51,24 @@ export const SupposeComponent: React.FC<ComponentHostProps<CompiledSupposeConfig
   );
 
   if (mode === "demo") {
-    const answerStmt = config.statements.find((s) => s.id === config.answer) ?? config.statements[0]!;
+    const demoStmt = config.statements[demoItemIndex] ?? config.statements[0]!;
+    const speakerName = context?.cast?.[demoStmt.speaker]?.name ?? demoStmt.speaker;
     return (
       <div className="comic-panel-sm" style={{ padding: "1rem", background: "var(--comic-sky)" }} data-testid="suppose-demo-board">
-        <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          Watson&apos;s worked example (Suppose-true test)
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+            Watson&apos;s worked example (Suppose-true test)
+          </div>
+          <DemoPointer label="Suppose true" />
         </div>
         <div className="comic-panel-sm" style={{ padding: "0.7rem", fontWeight: 700 }}>
-          Suppose <strong>{answerStmt.speaker}</strong> tells the truth: &ldquo;{resolveText(answerStmt.textKey)}&rdquo;. Every clue still fits without clashing!
+          Suppose <strong>{speakerName}</strong> tells the truth: &ldquo;{resolveText(demoStmt.textKey)}&rdquo;. Watch for any clash with another witness or with your Clue Board!
         </div>
         <div style={{ marginTop: "0.9rem", display: "flex", justifyContent: "flex-end" }}>
           <button
             type="button"
             className="comic-btn comic-btn--primary"
-            onClick={() => onSubmit({ status: "correct", traps: [], answer: { demoItemIndex: 0 }, attempts: 1, hintsUsed: 0, durationMs: 0 })}
+            onClick={() => onSubmit({ status: "correct", traps: [], answer: { demoItemIndex }, attempts: 1, hintsUsed: 0, durationMs: 0 })}
           >
             Got it — my turn
           </button>
@@ -119,12 +126,17 @@ export const SupposeComponent: React.FC<ComponentHostProps<CompiledSupposeConfig
           const isClashing = clashSet.has(st.id);
           const isPicked = selectedId === st.id;
           const isWrong = wrongSet.has(idx);
+          const hintFocus =
+            hintLevel >= 1 &&
+            hintLevel < 3 &&
+            mode !== "review" &&
+            (wrongIndices[0] ?? (!selectedId ? 0 : -1)) === idx;
 
           return (
             <div
               key={st.id}
               data-testid={`suppose-card-${st.id}`}
-              className={`comic-panel-sm suppose-card ${isPicked ? "draggable-card--selected" : ""} ${isClashing || isWrong ? "draggable-card--wrong" : ""}`}
+              className={`comic-panel-sm suppose-card ${isPicked ? "draggable-card--selected" : ""} ${isClashing || isWrong ? "draggable-card--wrong" : ""} ${hintFocus ? "hint-target-highlight" : ""}`}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
                 <div>

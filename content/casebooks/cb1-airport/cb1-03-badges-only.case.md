@@ -8,9 +8,10 @@ rank: R1
 setting: airport
 units: [F3, D2]
 assesses: [F3.R1.a, D2.R1.a]
-minutes: 12
+minutes: 10
 cast: [watson, hasty, tomas, ali, mei, leo]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why wearing a badge does not prove someone is airline crew."
 
 world:
   staff:

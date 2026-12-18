@@ -8,9 +8,10 @@ rank: R1
 setting: kitchen
 units: [C4, C1]
 assesses: [C4.R1.a, C1.R1.a]
-minutes: 12
+minutes: 9
 cast: [watson, hasty, chef_hana, raj, nina]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why inspecting ingredients could disprove the shiny wrapper claim."
 
 world:
   people:
@@ -50,7 +51,8 @@ WATSON: Don't hug a shiny first hunch! Test what could prove that hunch wrong.
 
 ## Watson shows how {beat: model}
 @pose WATSON pointing
-WATSON: Always inspect nutrition facts and reliable sources before trusting bright wrappers.
+@demo bias-check item 2
+WATSON: Check whether an idea tries to confirm a shiny wrapper or really test it!
 
 ## Break the bias {beat: try}
 @clue K0

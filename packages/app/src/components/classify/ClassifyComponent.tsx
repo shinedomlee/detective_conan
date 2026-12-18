@@ -3,6 +3,7 @@ import { CompiledClassifyConfigSchema, type CompiledClassifyConfig } from "@dc/c
 import { evaluateClassify } from "@dc/engine";
 import { usePickOrDrag } from "../../host/usePickOrDrag.js";
 import type { ComponentHostProps } from "../../host/types.js";
+import { DemoPointer } from "../shared/DemoPointer.js";
 
 function BinIcon({ icon }: { icon?: string | undefined }) {
   switch (icon) {
@@ -71,6 +72,7 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
   config: rawConfig,
   mode,
   demoItemIndex = 0,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -90,6 +92,7 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
   const assignmentsRef = useRef(assignments);
   assignmentsRef.current = assignments;
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
+  const [movedIndices, setMovedIndices] = useState<ReadonlySet<number>>(() => new Set());
   const [mountTime] = useState<number>(() => Date.now());
 
   // Sync worked items or external resets cleanly without clobbering local drags unnecessarily
@@ -99,10 +102,20 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
     setAssignments(synced);
   }, [config, initialDraft, workedIndices]);
 
+  useEffect(() => {
+    setMovedIndices(new Set());
+  }, [wrongIndices]);
+
   const assignItem = (idx: number, targetBin: string) => {
     const item = config.items[idx];
     if (mode === "review" || !item || item.locked || workedSet.has(idx)) return;
     setValidationMsg(null);
+    setMovedIndices((prev) => {
+      if (prev.has(idx)) return prev;
+      const copy = new Set(prev);
+      copy.add(idx);
+      return copy;
+    });
     const next = { ...assignmentsRef.current, [idx]: targetBin };
     assignmentsRef.current = next;
     setAssignments(next);
@@ -148,8 +161,11 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
         style={{ padding: "1rem", background: "var(--comic-sky)" }}
         data-testid="classify-demo-board"
       >
-        <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          Watson&apos;s worked example (item {demoItemIndex + 1})
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+            Watson&apos;s worked example (item {demoItemIndex + 1})
+          </div>
+          <DemoPointer label="Sorted here" />
         </div>
         <div
           style={{
@@ -219,6 +235,19 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
     );
   }
 
+  const firstWrongIdx =
+    hintLevel >= 1 && hintLevel < 3 && mode !== "review"
+      ? config.items.findIndex(
+          (it, i) => !it.locked && !workedSet.has(i) && wrongSet.has(i) && !movedIndices.has(i)
+        )
+      : -1;
+  const effectiveHintIdx =
+    hintLevel >= 1 && hintLevel < 3 && mode !== "review" && firstWrongIdx === -1
+      ? config.items.findIndex(
+          (it, i) => !it.locked && !workedSet.has(i) && (!assignments[i] || assignments[i] === "unsorted")
+        )
+      : firstWrongIdx;
+
   // Stamp variant for F1-P3 / F1-P4 / F3 patterns
   if (config.variant === "stamps") {
     const handleStampSubmit = () => {
@@ -248,13 +277,14 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
         )}
         {config.items.map((item, idx) => {
           const isLocked = Boolean(item.locked || workedSet.has(idx));
-          const isWrong = wrongSet.has(idx);
+          const isWrong = wrongSet.has(idx) && !movedIndices.has(idx);
+          const isHintTarget = effectiveHintIdx === idx && !isLocked && mode !== "review";
           const text = resolveText(item.textKey);
           const current = assignments[idx] ?? "unsorted";
           return (
             <div
               key={item.textKey}
-              className="comic-panel-sm"
+              className={`comic-panel-sm${isHintTarget ? " hint-target-highlight" : ""}`}
               style={{
                 padding: "0.75rem",
                 background: isWrong ? "var(--comic-crimson-soft)" : "var(--comic-paper)",
@@ -326,9 +356,12 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
     clearSelection();
     setValidationMsg(null);
     const next: Record<number, string> = {};
+    const movedAll = new Set<number>();
     config.items.forEach((item, idx) => {
+      movedAll.add(idx);
       next[idx] = item.locked || workedSet.has(idx) ? item.answer : "unsorted";
     });
+    setMovedIndices(movedAll);
     assignmentsRef.current = next;
     setAssignments(next);
     onDraftChange({ assignments: next });
@@ -359,8 +392,9 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
     const item = config.items[idx];
     if (!item) return null;
     const isLocked = Boolean(item.locked || workedSet.has(idx));
-    const isWrong = wrongSet.has(idx);
+    const isWrong = wrongSet.has(idx) && !movedIndices.has(idx);
     const isSelected = selectedId === String(idx);
+    const isHintTarget = effectiveHintIdx === idx && !isLocked && mode !== "review";
     const text = resolveText(item.textKey);
 
     const cardReadOnly = isLocked || mode === "review";
@@ -407,7 +441,7 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
       <div
         key={item.textKey}
         data-testid={`classify-card-${idx}`}
-        className={`draggable-card${isSelected ? " draggable-card--selected" : ""}${isWrong ? " draggable-card--wrong" : ""}`}
+        className={`draggable-card${isSelected ? " draggable-card--selected" : ""}${isWrong ? " draggable-card--wrong" : ""}${isHintTarget ? " hint-target-highlight" : ""}`}
       >
         <button
           type="button"
@@ -508,7 +542,7 @@ export const ClassifyComponent: React.FC<ComponentHostProps<CompiledClassifyConf
         >
           {unsortedIndices.length === 0 ? (
             <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--comic-muted)" }}>
-              All cards sorted! Tap Check answers below.
+              {mode === "review" ? "All cards sorted (review mode)." : "All cards sorted! Tap Check answers below."}
             </span>
           ) : (
             unsortedIndices.map((idx) => (

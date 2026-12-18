@@ -1375,3 +1375,39 @@ dialog.evidence-drawer::backdrop {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+/* Worked-example animated pointer and subtle Level 1/2 hint focus ring */
+@keyframes demo-pointer-tap {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.demo-pointer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 2px solid var(--comic-ink);
+  background: var(--comic-amber);
+  color: var(--comic-ink);
+  font-size: 0.76rem;
+  font-weight: 800;
+  animation: demo-pointer-tap 1.3s ease-in-out infinite;
+}
+
+.hint-target-highlight {
+  outline: 3px solid var(--comic-amber);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.24);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-pointer-chip {
+    animation: none;
+  }
+}

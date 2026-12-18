@@ -1,7 +1,7 @@
 schemaVersion: 1
 id: CHECK-R1
 title: Before & After Reasoning Check
-description: "12-task reasoning check across 6 units (4 taught Rank-1 skills plus 2 Rank-2 control units), without hints or accusations."
+description: "14-task reasoning check across all 5 pillars (F1, D4, E1, I1, C1) plus 2 Rank-2 control units (D7, I6), without hints or accusations."
 rank: R1
 setting: school
 kind: check
@@ -9,7 +9,7 @@ cases:
   - id: CHECK-R1-PRE
     order: 1
     file: check-r1-pre.case.md
-    summary: "Baseline reasoning check across Fact vs Guess, Fair Tests, Rules, and Claims."
+    summary: "Baseline reasoning check across all 5 Rank 1 pillars plus 2 Rank 2 preview control units."
   - id: CHECK-R1-POST
     order: 2
     file: check-r1-post.case.md

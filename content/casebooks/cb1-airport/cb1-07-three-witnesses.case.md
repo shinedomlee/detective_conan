@@ -8,9 +8,10 @@ rank: R1
 setting: airport
 units: [D5]
 assesses: [D5.R1.a]
-minutes: 14
+minutes: 8
 cast: [watson, hasty, ali, mei, raj, leo]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask which witness story clashes with the locked-room clue."
 
 world:
   people:
@@ -51,7 +52,8 @@ WATSON: Don't pick by tone! Suppose each story is true and see which breaks.
 
 ## Watch for clashes {beat: model}
 @pose WATSON pointing
-WATSON: Tap "Suppose True" on a story. A real witness never clashes with verified clues!
+@demo witness-clash item 1
+WATSON: Suppose one witness is telling the truth and watch closely for clashes!
 
 ## Test each witness {beat: try}
 @clue K1
@@ -78,14 +80,14 @@ traps:
   w_raj: D5-T1
 hints:
   - "Leo verified the biscuits are in the East Locker (Clue K1)."
-  - "Tap 'Suppose True' on Mei's claim — does West Locker fit Clue K1?"
+  - "Test Mei's claim as true — does West Locker fit Clue K1?"
 :::
 @on trap D5-T1
 WATSON: Check how Raj's claim clashes with what Leo and Ali both checked!
 @on trap D5-T2
 WATSON: Clue K1 says East Locker — Mei's story breaks that verified clue!
 @on wrong
-WATSON: Test each witness with 'Suppose True' against Clue K1!
+WATSON: Try each witness claim against Clue K1!
 @on correct
 WATSON: Ali's story fits Clue K1 cleanly while the other two clash!
 @end

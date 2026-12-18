@@ -28,11 +28,13 @@ export interface CaseLockStatus {
 export interface CaseCatalogEntry {
   id: string;
   order: number;
+  globalOrder: number;
   title: string;
   summary: string;
   minutes: number;
   playable: boolean;
   locked: boolean;
+  replayBlocked?: boolean;
   lockReason?: string;
   status: CaseProgressStatus;
   stars: number | null;
@@ -61,6 +63,8 @@ export interface BuildCasebookCatalogInput {
   snapshots: ReadonlyMap<string, VMSnapshot>;
   earnedCards: readonly EarnedCardRecord[];
   lockMap?: ReadonlyMap<string, CaseLockStatus>;
+  caseNumberOffset?: number;
+  allowCheckReplay?: boolean;
 }
 
 /**
@@ -164,6 +168,26 @@ export function computeCaseLockMap(
   return result;
 }
 
+/**
+ * Returns true when a completed pre/post check case must not be replayed directly.
+ */
+export function isCheckReplayBlocked(
+  caseId: string,
+  manifestsByPackId: ReadonlyMap<string, PackManifest>,
+  snapshotsByCaseId: Readonly<Record<string, VMSnapshot>>,
+  allowCheckReplay: boolean
+): boolean {
+  if (allowCheckReplay || snapshotsByCaseId[caseId]?.completed !== true) {
+    return false;
+  }
+  for (const m of manifestsByPackId.values()) {
+    if (m.kind === "check" && m.cases.some((c) => c.id === caseId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function resolveUnitTopics(
   unitIds: readonly string[],
   assesses: readonly string[],
@@ -213,7 +237,10 @@ export function buildCasebookCatalog({
   snapshots,
   earnedCards,
   lockMap,
+  caseNumberOffset = 0,
+  allowCheckReplay = false,
 }: BuildCasebookCatalogInput): CasebookCatalogView {
+  const isCheck = manifest.kind === "check";
   const playableItems: CaseCatalogEntry[] = manifest.cases.map((c) => {
     const snap = snapshots.get(c.id);
     const status: CaseProgressStatus = !snap
@@ -223,15 +250,18 @@ export function buildCasebookCatalog({
         : "in_progress";
     const lockInfo = lockMap?.get(c.id);
     const locked = lockInfo?.locked ?? false;
+    const replayBlocked = isCheck && status === "completed" && !allowCheckReplay;
 
     return {
       id: c.id,
       order: c.order,
+      globalOrder: caseNumberOffset + c.order,
       title: c.title ?? c.id,
       summary: c.summary ?? "Open this case file to investigate the clues and solve the mystery.",
       minutes: c.minutes ?? 12,
       playable: true,
       locked,
+      ...(replayBlocked ? { replayBlocked: true } : {}),
       ...(lockInfo?.reason !== undefined ? { lockReason: lockInfo.reason } : {}),
       status,
       stars: snap ? snap.reputationStars : null,
@@ -243,6 +273,7 @@ export function buildCasebookCatalog({
   const upcomingItems: CaseCatalogEntry[] = (manifest.upcoming ?? []).map((u) => ({
     id: u.id,
     order: u.order,
+    globalOrder: caseNumberOffset + u.order,
     title: u.title,
     summary: u.summary,
     minutes: u.minutes ?? 12,
@@ -258,7 +289,7 @@ export function buildCasebookCatalog({
   const cases = [...playableItems, ...upcomingItems].sort((a, b) => a.order - b.order);
 
   const playableCases = cases.filter((c) => c.playable);
-  const unlockedPlayable = playableCases.filter((c) => !c.locked);
+  const unlockedPlayable = playableCases.filter((c) => !c.locked && !c.replayBlocked);
   const inProgress = unlockedPlayable.find((c) => c.status === "in_progress");
   const unstarted = unlockedPlayable.find((c) => c.status === "new");
   const resumeCaseId = inProgress?.id ?? unstarted?.id ?? unlockedPlayable[0]?.id ?? null;

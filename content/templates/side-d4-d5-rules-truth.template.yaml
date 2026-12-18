@@ -66,15 +66,15 @@ template: |
   ::: interact suppose clash-check
   pattern: D5-P1
   assesses: [D5.R1.a]
-  prompt: "Suppose each story true and click the one consistent with Clue K1."
+  prompt: "Suppose each story true and pick the one matching your Clue Board."
   statements:
     - { id: s_ali, speaker: ali, text: "Nobody visited {{spotRight}} at all today.", clashesWith: [s_mei] }
     - { id: s_mei, speaker: mei, text: "I stopped by {{spotRight}} to pick up the ticket.", clashesWith: [s_ali] }
   answer: s_mei
   traps: { s_ali: D5-T2 }
   hints:
-    - "Suppose Ali's claim true and compare it against Clue K1."
-    - "Mei's claim agrees with Clue K1 without clashing."
+    - "Suppose Ali's claim true and compare it against your Clue Board."
+    - "Mei's claim agrees with your Clue Board without clashing."
   :::
 
   ## Prove {beat: prove}

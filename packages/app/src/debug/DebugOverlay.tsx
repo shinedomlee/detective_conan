@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { CaseProgramV1, LogEntry, VMSnapshot } from "@dc/core";
 import { BackupControls } from "../shell/BackupControls.js";
 
@@ -31,6 +31,10 @@ export const DebugOverlay: React.FC<DebugOverlayProps> = ({
 }) => {
   const labelNames = Object.keys(program.labels).sort();
   const [selectedLabel, setSelectedLabel] = useState<string>(labelNames[0] ?? "");
+
+  useEffect(() => {
+    setSelectedLabel(Object.keys(program.labels).sort()[0] ?? "");
+  }, [program.header.id, program.labels]);
 
   if (!open) return null;
 

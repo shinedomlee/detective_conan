@@ -85,13 +85,35 @@ export async function completeCheckR1Pre(page: Page): Promise<void> {
   await solveChoose(page, "r_fwd", "d1");
   await solveChoose(page, "r_fwd", "d1");
 
-  // Task 11 & Task 12: I6 meter
-  for (let i = 0; i < 2; i++) {
-    await expect(page.getByTestId("meter-board")).toBeVisible();
-    await page.getByTestId("meter-stop-0-likely").click();
-    await page.getByTestId("meter-stop-1-impossible").click();
-    await page.getByTestId("meter-submit").click();
-  }
+  // Task 11: I6 meter (likely, possible)
+  await expect(page.getByTestId("meter-board")).toBeVisible();
+  await page.getByTestId("meter-stop-0-likely").click();
+  await page.getByTestId("meter-stop-1-possible").click();
+  await page.getByTestId("meter-submit").click();
 
-  await expect(page.getByRole("heading", { name: "Case CHECK-R1-PRE Complete!" })).toBeVisible();
+  // Task 12: I6 meter (likely, impossible)
+  await expect(page.getByTestId("meter-board")).toBeVisible();
+  await page.getByTestId("meter-stop-0-likely").click();
+  await page.getByTestId("meter-stop-1-impossible").click();
+  await page.getByTestId("meter-submit").click();
+
+  // Task 13: D4 classify (Watson speech + 2 items: 0 -> safe, 1 -> trap)
+  await advanceDialogue(page);
+  await expect(page.getByTestId("classify-play-board")).toBeVisible();
+  await page.getByTestId("classify-card-0").click();
+  await page.getByTestId("place-bin-safe").click();
+  await page.getByTestId("classify-card-1").click();
+  await page.getByTestId("place-bin-trap").click();
+  await page.getByTestId("classify-submit-btn").click();
+
+  // Task 14: D4 classify (Watson speech + 2 items: 0 -> trap, 1 -> safe)
+  await advanceDialogue(page);
+  await expect(page.getByTestId("classify-play-board")).toBeVisible();
+  await page.getByTestId("classify-card-0").click();
+  await page.getByTestId("place-bin-trap").click();
+  await page.getByTestId("classify-card-1").click();
+  await page.getByTestId("place-bin-safe").click();
+  await page.getByTestId("classify-submit-btn").click();
+
+  await expect(page.getByRole("heading", { name: "Baseline Check (Form A) — Check-In Complete!" })).toBeVisible();
 }

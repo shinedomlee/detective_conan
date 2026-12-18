@@ -262,7 +262,6 @@ function createInitialDraft(instr: Instruction): unknown {
     return {
       selectedAnswer: null as string | null,
       attachedClues: [] as string[],
-      ...(instr.confidence ? { confidence: "think" as ConfidenceLevel } : {}),
     };
   }
   return null;
@@ -1252,7 +1251,7 @@ function handleInteractSubmit(
     lastResult: finalResult,
     activeFeedback: null,
     interactionState:
-      authoritativeStatus === "correct"
+      authoritativeStatus === "correct" || program.header.kind === "check"
         ? null
         : {
             stepId: instr.id,

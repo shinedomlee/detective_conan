@@ -8,9 +8,10 @@ rank: R1
 setting: school
 units: [E4, E5]
 assesses: [E4.R1.a, E5.R1.a]
-minutes: 12
+minutes: 9
 cast: [watson, hasty, sam, raj, nina]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask which new clue overturned Hasty's red-paint idea."
 
 world:
   people:
@@ -52,7 +53,7 @@ WATSON: When fresh evidence arrives, replace the busted link and keep true ones.
 ::: interact probe analogy-wing-check
 pattern: E4-P1
 assesses: [E4.R1.a]
-prompt: "Test ONLY Wing Fold while holding Paint Colour steady."
+prompt: "Run a controlled glider test to see why the flight curved, then pick your finding."
 targetFactor: wing
 factors:
   - id: wing
@@ -70,7 +71,7 @@ baselineResult: "Flew straight down hall"
 outcomes:
   - when: { wing: curved, paint: blue }
     result: "Veered sharply left"
-defaultResult: "Two things changed together"
+defaultResult: "Mixed settings — hard to tell which change bent flight"
 conclusions:
   - { id: conc_fold, text: "Curved wings, not red paint, bent flight path." }
   - { id: conc_paint, text: "Red paint stripes force every glider left." }

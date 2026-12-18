@@ -8,9 +8,10 @@ rank: R1
 setting: airport
 units: [F2, D1]
 assesses: [F2.R1.a, D1.R1.a]
-minutes: 12
+minutes: 10
 cast: [watson, hasty, nina, ali, mei, raj]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask which ribbon AND tag together belong only to the owner."
 
 world:
   bags:

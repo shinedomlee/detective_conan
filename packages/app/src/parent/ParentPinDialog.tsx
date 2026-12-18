@@ -81,18 +81,20 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open) {
-      setPin("");
-      setConfirmPin("");
-      setErrorMsg(null);
-      setShowPin(false);
       setLockState(readPinLockState());
       setNowMs(Date.now());
       if (!dialog.open) {
         dialog.showModal();
       }
       globalThis.requestAnimationFrame(() => pinInputRef.current?.focus());
-    } else if (dialog.open) {
-      dialog.close();
+    } else {
+      if (dialog.open) {
+        dialog.close();
+      }
+      setPin("");
+      setConfirmPin("");
+      setErrorMsg(null);
+      setShowPin(false);
     }
   }, [open]);
 
@@ -191,9 +193,6 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
         <h1 id={titleId} style={{ margin: 0, fontSize: "1.15rem", fontWeight: 800 }}>
           {hasExistingPin ? "Enter Parent PIN" : "Create 4-Digit Parent PIN"}
         </h1>
-        <button type="button" className="control-btn" onClick={onClose} data-testid="pin-cancel-btn">
-          Close
-        </button>
       </div>
 
       <form onSubmit={(e) => void handleSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }} noValidate>
@@ -282,7 +281,7 @@ export const ParentPinDialog: React.FC<ParentPinDialogProps> = ({
         )}
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-          <button type="button" className="comic-btn comic-btn--ghost" onClick={onClose}>
+          <button type="button" className="comic-btn comic-btn--ghost" data-testid="pin-cancel-btn" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" disabled={busy || isLockedOut} data-testid="pin-submit-btn" className="comic-btn comic-btn--primary">

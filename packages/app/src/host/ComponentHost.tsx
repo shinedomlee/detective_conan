@@ -135,20 +135,27 @@ export const ComponentHost: React.FC<ComponentHostWrapperProps> = ({
     return resolveText(intState.activeHintKey);
   })();
 
+  const attempts = intState?.attempts ?? 0;
   const offerHint =
     isPlayInteract &&
     maxHints > hintsUsed &&
     policy.hintOfferAfterWrongs !== null &&
-    (intState?.attempts ?? 0) >= policy.hintOfferAfterWrongs;
+    attempts >= policy.hintOfferAfterWrongs;
+  const showHintBtn =
+    maxHints > 0 &&
+    (policy.hintOfferAfterWrongs === null ||
+      attempts >= policy.hintOfferAfterWrongs ||
+      hintsUsed > 0);
 
   const hostContext: HostRuntimeContext = {
     ...(program.world ? { world: program.world } : {}),
+    rank: program.header.rank,
     proofs: program.proofs,
     revealedClues: snapshot.tools.clues,
     cast: registries.cast.actors,
     wrongIndices: intState?.wrongIndices ?? [],
     workedIndices: intState?.workedIndices ?? [],
-    attempts: intState?.attempts ?? 0,
+    attempts,
     watsonIntercepted: intState?.watsonIntercepted ?? false,
     announce,
   };
@@ -196,7 +203,7 @@ export const ComponentHost: React.FC<ComponentHostWrapperProps> = ({
             </p>
           </div>
 
-          {maxHints > 0 && (
+          {showHintBtn && (
             <button
               type="button"
               data-testid="hint-btn"
@@ -220,6 +227,7 @@ export const ComponentHost: React.FC<ComponentHostWrapperProps> = ({
         <div
           role="status"
           data-testid="host-feedback-banner"
+          data-trap-id={snapshot.activeFeedback?.trap}
           className="comic-panel-sm"
           style={{
             padding: "0.75rem 0.9rem",
@@ -252,7 +260,7 @@ export const ComponentHost: React.FC<ComponentHostWrapperProps> = ({
             <div style={{ fontSize: "0.82rem", fontWeight: 800 }}>
               {snapshot.activeFeedback
                 ? snapshot.activeFeedback.trap
-                  ? `Watson noticed trap ${snapshot.activeFeedback.trap}`
+                  ? "Watson's Tip"
                   : "Watson"
                 : `Watson Hint ${hintsUsed}`}
             </div>

@@ -21,6 +21,22 @@ const LazyParentDashboard = React.lazy(() =>
   import("./parent/ParentDashboard.js").then((m) => ({ default: m.ParentDashboard }))
 );
 
+const STORY_PACK_ORDER = ["CB1", "CB2", "CB3"];
+
+function computeStoryCaseOffset(
+  packId: string,
+  kind: string | undefined,
+  manifests: ReadonlyArray<{ packId: string; cases: readonly unknown[] }>
+): number {
+  if (kind === "check" || kind === "side") return 0;
+  const idx = STORY_PACK_ORDER.indexOf(packId);
+  if (idx <= 0) return 0;
+  const earlier = new Set(STORY_PACK_ORDER.slice(0, idx));
+  return manifests
+    .filter((m) => earlier.has(m.packId))
+    .reduce((sum, m) => sum + m.cases.length, 0);
+}
+
 function readQueryParam(name: string): string | null {
   if (typeof window === "undefined") return null;
   return new URLSearchParams(window.location.search).get(name);
@@ -80,12 +96,22 @@ const CasePlayerApp: React.FC = () => {
     importBackup,
   } = useCaseSession();
 
+  const debugEnabled = useMemo(() => import.meta.env.DEV || readQueryParam("debug") === "1", []);
   const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
-  const [debugOpen, setDebugOpen] = useState<boolean>(() => readQueryParam("debug") === "1");
+  const [debugOpen, setDebugOpen] = useState<boolean>(false);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
+  const [pendingPinTarget, setPendingPinTarget] = useState<"dashboard" | "peek">("dashboard");
+  const [parentPeekUnlocked, setParentPeekUnlocked] = useState(false);
+  const [coPlayActive, setCoPlayActive] = useState(false);
   const [parentDashboardOpen, setParentDashboardOpen] = useState(false);
   const [watsonRatingsByStep, setWatsonRatingsByStep] = useState<Record<string, "clear" | "needs_work">>({});
   const [ratingMinTsByKey, setRatingMinTsByKey] = useState<Record<string, number>>({});
+
+  const activeSessionKey =
+    session.status === "ready" ? `${session.profile.id}:${session.program.header.id}` : "";
+  useEffect(() => {
+    setParentPeekUnlocked(false);
+  }, [activeSessionKey]);
 
   const checkCases = useMemo(() => {
     const hasCheck = catalogPacks.some((p) => p.kind === "check");
@@ -228,6 +254,12 @@ const CasePlayerApp: React.FC = () => {
   }
 
   if (session.status === "welcome") {
+    const caseNumberOffset = computeStoryCaseOffset(
+      session.manifest.packId,
+      session.manifest.kind,
+      allManifests
+    );
+    const allowCheckReplay = Boolean(session.profile.settings.unlockAllCases) || debugEnabled;
     return (
       <>
         <WelcomePage
@@ -238,6 +270,9 @@ const CasePlayerApp: React.FC = () => {
           registries={session.registries}
           snapshotsByCaseId={session.snapshotsByCaseId}
           lockMap={lockMap}
+          caseNumberOffset={caseNumberOffset}
+          allowCheckReplay={allowCheckReplay}
+          coPlayActive={coPlayActive}
           earnedCards={session.earnedCards}
           isSpeaking={isSpeaking}
           storageWarning={storageWarning}
@@ -246,12 +281,15 @@ const CasePlayerApp: React.FC = () => {
           onDismissStorageWarning={dismissStorageWarning}
           onUnlockSpeech={unlockSpeech}
           onToggleReadAloud={toggleReadAloud}
+          onToggleCoPlayActive={() => setCoPlayActive((v) => !v)}
           onChangeTextSize={setTextSize}
           onSwitchProfile={(pid) => void switchProfile(pid)}
           onSelectPack={(packId) => void selectPack(packId)}
-          onOpenParentDashboard={() => setPinDialogOpen(true)}
+          onOpenParentDashboard={() => {
+            setPendingPinTarget("dashboard");
+            setPinDialogOpen(true);
+          }}
           onOpenCase={(caseId) => void openCase(caseId)}
-          onExportBackup={() => void exportBackup()}
         />
         <ParentPinDialog
           open={pinDialogOpen}
@@ -272,6 +310,19 @@ const CasePlayerApp: React.FC = () => {
   const policy = getTeachingPolicy(program.header.rank);
   const resolveText = (key: string) => program.strings[key] ?? key;
 
+  const isCheckPack = program.header.kind === "check";
+  const isSidePack = program.header.kind === "side";
+  const storyOffset = computeStoryCaseOffset(program.header.casebook, program.header.kind, allManifests);
+  const displayCaseNum = program.header.order + storyOffset;
+  const allowCheckReplay = Boolean(profile.settings.unlockAllCases) || debugEnabled;
+  const handleRestartCurrentCase = () => {
+    const key = `${profile.id}::${program.header.id}`;
+    setParentPeekUnlocked(false);
+    setPendingPinTarget("dashboard");
+    setRatingMinTsByKey((prev) => ({ ...prev, [key]: Date.now() }));
+    setWatsonRatingsByStep({});
+    void restartCase();
+  };
   const curInstr = program.program[snapshot.pc];
   const currentBeat: Beat = program.sourceMap[String(snapshot.pc)]?.beat ?? "hook";
   const settingName = registries.settings.settings[program.header.setting]?.name ?? program.header.setting;
@@ -316,24 +367,32 @@ const CasePlayerApp: React.FC = () => {
       </div>
 
       <TopBar
-        kicker={`Case ${program.header.id} | ${settingName}`}
+        kicker={
+          isCheckPack
+            ? program.header.id.includes("POST")
+              ? "Check-In | Follow-Up"
+              : "Check-In | Baseline"
+            : isSidePack
+              ? `Practice ${program.header.order} | ${settingName}`
+              : `Case ${displayCaseNum} | ${settingName}`
+        }
         title={resolveText(program.header.titleKey)}
         currentBeat={currentBeat}
         reputationStars={snapshot.reputationStars}
-        showCaseProgress
+        showCaseProgress={!isCheckPack}
         readAloud={profile.settings.readAloud}
         isSpeaking={isSpeaking}
         textSize={profile.settings.textSize}
         onToggleReadAloud={toggleReadAloud}
         onChangeTextSize={setTextSize}
-        onToggleDebug={() => setDebugOpen((v) => !v)}
+        {...(debugEnabled ? { onToggleDebug: () => setDebugOpen((v) => !v) } : {})}
         onBackToCases={() => void returnToWelcome()}
       />
 
       <main className={`stage-main stage-main--${profile.settings.textSize}`}>
         <IpadInstallBanner />
 
-        {sessionReminderDue && (
+        {sessionReminderDue && curInstr?.op !== "end" && (
           <div
             role="status"
             data-testid="break-reminder-banner"
@@ -441,22 +500,27 @@ const CasePlayerApp: React.FC = () => {
           )}
 
           {/* Interaction & Accusation Host */}
-          {curInstr && curInstr.op === "interact" && curInstr.mode === "play" && program.header.kind !== "check" && (
-            <WatsonCoPlayCard
-              watsonCoPlay={profile.settings.watsonCoPlay !== false}
-              stepId={curInstr.id}
-              mode="cue"
-              {...(program.header.watsonPromptKey ? { promptText: resolveText(program.header.watsonPromptKey) } : {})}
-            />
-          )}
+          {curInstr &&
+            curInstr.op === "interact" &&
+            curInstr.mode === "play" &&
+            !isCheckPack &&
+            coPlayActive &&
+            profile.settings.watsonCoPlay !== false && (
+              <WatsonCoPlayCard
+                watsonCoPlay
+                stepId={curInstr.id}
+                mode="cue"
+                {...(program.header.watsonPromptKey ? { promptText: resolveText(program.header.watsonPromptKey) } : {})}
+              />
+            )}
 
-          {curInstr && curInstr.op === "accuse" && (() => {
+          {curInstr && curInstr.op === "accuse" && coPlayActive && profile.settings.watsonCoPlay !== false && (() => {
             const ratingKey = `${profile.id}::${program.header.id}::${resetNonce}::${curInstr.id}`;
             const latestEventRating = latestAutopsy?.watsonRatings.find((w) => w.stepId === curInstr.id)?.rating;
             const currentRating = watsonRatingsByStep[ratingKey] ?? latestEventRating;
             return (
               <WatsonCoPlayCard
-                watsonCoPlay={profile.settings.watsonCoPlay !== false}
+                watsonCoPlay
                 stepId={curInstr.id}
                 mode="rate"
                 {...(program.header.watsonPromptKey ? { promptText: resolveText(program.header.watsonPromptKey) } : {})}
@@ -516,6 +580,11 @@ const CasePlayerApp: React.FC = () => {
                 : lastCarryKey
                   ? { carryText: resolveText(lastCarryKey) }
                   : {})}
+              nextIsCardAward={program.program[snapshot.pc + 1]?.op === "card.award"}
+              isCheckPack={isCheckPack}
+              allowReplay={!isCheckPack || allowCheckReplay}
+              parentPeekUnlocked={parentPeekUnlocked}
+              pinDialogOpen={pinDialogOpen}
               snapshot={snapshot}
               program={program}
               profileId={profile.id}
@@ -523,57 +592,63 @@ const CasePlayerApp: React.FC = () => {
               events={events}
               onContinue={() => dispatchAction({ type: "ADVANCE" })}
               onExportBackup={() => void exportBackup()}
-              onRestartCase={() => {
-                const key = `${profile.id}::${program.header.id}`;
-                setRatingMinTsByKey((prev) => ({ ...prev, [key]: Date.now() }));
-                setWatsonRatingsByStep({});
-                void restartCase();
-              }}
+              onRestartCase={handleRestartCurrentCase}
               onBackToCases={() => void returnToWelcome()}
-              onOpenParentDashboard={() => setPinDialogOpen(true)}
+              onRequestParentPeek={() => {
+                setPendingPinTarget("peek");
+                setPinDialogOpen(true);
+              }}
+              onOpenParentDashboard={() => {
+                if (parentPeekUnlocked) {
+                  setParentDashboardOpen(true);
+                } else {
+                  setPendingPinTarget("dashboard");
+                  setPinDialogOpen(true);
+                }
+              }}
             />
           )}
         </ErrorBoundary>
       </main>
 
-      <ToolsDock
-        unlockedTools={snapshot.tools.unlocked}
-        clueCount={snapshot.tools.clues.length}
-        cardCount={snapshot.earnedCards.length}
-        activeDrawerTab={drawerTab}
-        onOpenDrawer={(tab) => setDrawerTab((prev) => (prev === tab ? null : tab))}
-        onExportBackup={() => void exportBackup()}
-      />
+      {!isCheckPack && (
+        <>
+          <ToolsDock
+            unlockedTools={snapshot.tools.unlocked}
+            clueCount={snapshot.tools.clues.length}
+            cardCount={snapshot.earnedCards.length}
+            activeDrawerTab={drawerTab}
+            onOpenDrawer={(tab) => setDrawerTab((prev) => (prev === tab ? null : tab))}
+          />
 
-      <EvidenceDrawer
-        openTab={drawerTab}
-        program={program}
-        snapshot={snapshot}
-        registries={registries}
-        resolveText={resolveText}
-        speak={speakManual}
-        onSelectTab={setDrawerTab}
-        onClose={() => setDrawerTab(null)}
-      />
+          <EvidenceDrawer
+            openTab={drawerTab}
+            program={program}
+            snapshot={snapshot}
+            registries={registries}
+            resolveText={resolveText}
+            speak={speakManual}
+            onSelectTab={setDrawerTab}
+            onClose={() => setDrawerTab(null)}
+          />
+        </>
+      )}
 
-      <DebugOverlay
-        open={debugOpen}
-        program={program}
-        snapshot={snapshot}
-        logs={logs}
-        onClose={() => setDebugOpen(false)}
-        onJumpToLabel={(label) => dispatchAction({ type: "JUMP_TO_LABEL", label })}
-        onReplayLastInteraction={() => dispatchAction({ type: "REPLAY_LAST_INTERACTION" })}
-        onRecoverSafe={() => dispatchAction({ type: "RECOVER_TO_SAFE_PC" })}
-        onRestartCase={() => {
-          const key = `${profile.id}::${program.header.id}`;
-          setRatingMinTsByKey((prev) => ({ ...prev, [key]: Date.now() }));
-          setWatsonRatingsByStep({});
-          void restartCase();
-        }}
-        onExportBackup={() => void exportBackup()}
-        {...(import.meta.env.DEV ? { onImportBackup: importBackup } : {})}
-      />
+      {debugEnabled && (
+        <DebugOverlay
+          open={debugOpen}
+          program={program}
+          snapshot={snapshot}
+          logs={logs}
+          onClose={() => setDebugOpen(false)}
+          onJumpToLabel={(label) => dispatchAction({ type: "JUMP_TO_LABEL", label })}
+          onReplayLastInteraction={() => dispatchAction({ type: "REPLAY_LAST_INTERACTION" })}
+          onRecoverSafe={() => dispatchAction({ type: "RECOVER_TO_SAFE_PC" })}
+          onRestartCase={handleRestartCurrentCase}
+          onExportBackup={() => void exportBackup()}
+          {...(import.meta.env.DEV ? { onImportBackup: importBackup } : {})}
+        />
+      )}
 
       <ParentPinDialog
         open={pinDialogOpen}
@@ -582,7 +657,11 @@ const CasePlayerApp: React.FC = () => {
         onCreatePin={setParentPin}
         onSuccess={() => {
           setPinDialogOpen(false);
-          setParentDashboardOpen(true);
+          if (pendingPinTarget === "peek") {
+            setParentPeekUnlocked(true);
+          } else {
+            setParentDashboardOpen(true);
+          }
         }}
         onClose={() => setPinDialogOpen(false)}
       />

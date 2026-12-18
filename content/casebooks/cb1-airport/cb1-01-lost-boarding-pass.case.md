@@ -69,15 +69,12 @@ items:
     traps: { saw: F1-T3 }
   - text: "I saw that the pass is for the Tokyo flight."
     answer: saw
-  - text: "The gate agent said the Tokyo flight boards at 10:30."
-    answer: heard
-    traps: { saw: F1-T3 }
   - text: "So it belongs to the boy in the red cap."
     answer: thinks
     traps: { saw: F1-T1, heard: F1-T1 }
 hints:
   - "Did Captain Bumble see it with her own eyes, or hear it from someone else?"
-  - "Look for clue words like 'told me', 'said', and 'so it belongs'."
+  - "Look for clue words like 'told me' and 'so it belongs'."
 :::
 @on trap F1-T1
 WATSON: Did she see him drop it, or is that her own idea?
@@ -87,7 +84,7 @@ WATSON: Who saw or found it directly: Captain Bumble, or someone who told her?
 WATSON: Hold on! Directly seeing or hearing it counts as a fact, not a guess.
 @on correct
 @clue K1
-WATSON: Only the Saw and Heard lines are facts. "The pass is for the Tokyo flight" is a big clue!
+WATSON: Saw and Heard lines are reports we can check; Thinks lines are guesses. The Tokyo pass line is a big clue!
 @end
 
 ## Whose pass? {beat: prove}
@@ -97,7 +94,7 @@ WATSON: Only the Saw and Heard lines are facts. "The pass is for the Tokyo fligh
 ::: interact eliminate passengers
 assesses: [D1.R1.a]
 cards: people
-prompt: "Cross out the passengers who are not flying to Tokyo."
+prompt: "Use your Clue Board to rule out every passenger who cannot own the pass."
 expectedSurvivors: [mei]
 hints:
   - "Look at Clue K1 on your Clue Board first."

@@ -8,9 +8,10 @@ rank: R1
 setting: airport
 units: [D3]
 assesses: [D3.R1.a]
-minutes: 12
+minutes: 8
 cast: [watson, hasty, leo, nina, ali, mei]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask which events happened right before and right after Slot 2."
 
 world:
   people:

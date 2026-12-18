@@ -3,12 +3,14 @@ import type {
   CompiledWorld,
   InteractionResult,
   ProofSpec,
+  Rank,
 } from "@dc/core";
 import type React from "react";
 import type { z } from "zod";
 
 export interface HostRuntimeContext {
   world?: CompiledWorld;
+  rank?: Rank;
   proofs?: Record<string, ProofSpec>;
   revealedClues: readonly string[];
   cast?: CastRegistry["actors"];

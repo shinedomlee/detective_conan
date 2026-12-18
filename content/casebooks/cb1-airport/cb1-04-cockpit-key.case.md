@@ -8,9 +8,10 @@ rank: R1
 setting: airport
 units: [F4, D6]
 assesses: [F4.R1.a, D6.R1.a]
-minutes: 14
+minutes: 12
 cast: [watson, hasty, bumble, tomas, leo, nina]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask which clue was actually needed alongside the key rule."
 
 world:
   suspects:

@@ -8,9 +8,10 @@ rank: R1
 setting: school
 units: [I2, C1]
 assesses: [I2.R1.a, C1.R1.a]
-minutes: 12
+minutes: 9
 cast: [watson, hasty, sam, ali, mei]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why two apples on top cannot speak for the whole canteen."
 
 world:
   people:
@@ -51,11 +52,12 @@ WATSON: Two apples by the door is a tiny sample. Let's check full records!
 
 ## Watson shows how {beat: model}
 @pose WATSON pointing
-WATSON: Always check whether a sample covers the whole room and whether a witness saw clearly.
-
-## Check samples and witnesses {beat: try}
 @clue K0
 @clue K1
+@demo sample-check item 2
+WATSON: Check whether a sample covers the whole room and whether a witness saw clearly.
+
+## Check samples and witnesses {beat: try}
 ::: interact choose sample-check
 pattern: I2-P1
 assesses: [I2.R1.a]

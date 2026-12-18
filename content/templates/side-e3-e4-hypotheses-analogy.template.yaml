@@ -63,7 +63,7 @@ template: |
   ::: interact probe pair-compare
   pattern: E4-P1
   assesses: [E4.R1.a]
-  prompt: "Keep Weight at Medium and change Seal to Tight to match our clues."
+  prompt: "Run a test to find whether Lid Seal keeps water inside, then pick your conclusion."
   targetFactor: seal
   factors:
     - id: seal
@@ -81,7 +81,7 @@ template: |
   outcomes:
     - when: { seal: tight, weight: medium }
       result: "Stayed completely dry"
-  defaultResult: "Unclear (changed two factors)"
+  defaultResult: "Mixed settings — hard to tell what stopped the leak"
   conclusions:
     - { id: c_seal, text: "Tight seal kept the contents completely dry." }
     - { id: c_weight, text: "Jar weight stopped the leak." }

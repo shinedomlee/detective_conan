@@ -8,7 +8,7 @@ rank: R1
 setting: school
 units: [E1, E2]
 assesses: [E1.R1.a, E2.R1.a]
-minutes: 12
+minutes: 9
 cast: [watson, hasty, prof_lim, ali, mei, sam]
 tools: [notebook, clueBoard, casebook]
 watsonPrompt: "Ask why blue ribbons failed on North and South tables before picking Sam."
@@ -18,7 +18,7 @@ world:
     ali: { table: north, tray: quiet }
     mei: { table: south, tray: quiet }
     sam: { table: east, tray: fizzing }
-  shown: [people.tray]
+  shown: []
   unknown:
     culprit: { one_of: people }
   truth:
@@ -26,7 +26,7 @@ world:
 
 clues:
   K0:
-    text: "Blue ribbon labels sit neatly beside every poster."
+    text: "Ali (North) and Mei (South) had blue ribbons and stayed quiet; only East foamed."
     source: saw
     by: watson
   K1:
@@ -54,7 +54,7 @@ WATSON: Let's test every table and find the real rule.
 ## Watson shows how {beat: model}
 @pose WATSON pointing
 @demo cause-links item 1
-WATSON: Keep only causes that physically touch the result. I locked the first link.
+WATSON: Keep only causes that have a real way to make the effect happen. I locked the first link.
 
 ## Find the rule {beat: try}
 @clue K0

@@ -4,6 +4,7 @@ import { evaluateVenn } from "@dc/engine";
 import { usePickOrDrag } from "../../host/usePickOrDrag.js";
 import type { ComponentHostProps } from "../../host/types.js";
 import { t } from "../../i18n/uiStrings.js";
+import { DemoPointer } from "../shared/DemoPointer.js";
 
 function parseVennDraft(
   config: CompiledVennConfig,
@@ -88,6 +89,7 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
   mode,
   demoItemIndex = 0,
   hidePrompt,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -167,8 +169,11 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
     const targetRegion = demoItem ? formatRegionTitle(demoItem.answer, labelMap) : "";
     return (
       <div className="comic-panel-sm" style={{ padding: "1rem", background: "var(--comic-sky)" }} data-testid="venn-demo-board">
-        <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          Watson&apos;s worked example (item {demoItemIndex + 1})
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+            Watson&apos;s worked example (item {demoItemIndex + 1})
+          </div>
+          <DemoPointer label="Placed here" />
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem" }}>
           <div className="comic-panel-sm" style={{ padding: "0.65rem 0.9rem", fontWeight: 700, flex: "1 1 220px" }}>
@@ -211,6 +216,15 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
     });
   };
 
+  const hintTargetIdx =
+    hintLevel >= 1 && hintLevel < 3
+      ? config.items.findIndex((_, i) => !config.items[i]!.locked && !workedSet.has(i) && wrongSet.has(i))
+      : -1;
+  const fallbackHintIdx =
+    hintLevel >= 1 && hintLevel < 3 && hintTargetIdx === -1
+      ? config.items.findIndex((it, i) => !it.locked && !workedSet.has(i) && (!assignments[i] || assignments[i] === "unplaced"))
+      : hintTargetIdx;
+
   const renderCard = (idx: number) => {
     const item = config.items[idx]!;
     const text = resolveText(item.textKey);
@@ -218,6 +232,7 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
     const isReadOnly = isLocked || mode === "review";
     const isWrong = wrongSet.has(idx);
     const isSelected = selectedId === String(idx);
+    const isHintTarget = fallbackHintIdx === idx && !isReadOnly;
     const currentRegion = assignments[idx];
     const placed = currentRegion && currentRegion !== "unplaced";
     const matchedReview = currentRegion === item.answer;
@@ -226,7 +241,7 @@ export const VennComponent: React.FC<ComponentHostProps<CompiledVennConfig>> = (
       <div
         key={idx}
         data-testid={`venn-item-${idx}`}
-        className={`draggable-card ${isSelected ? "draggable-card--selected" : ""} ${isWrong ? "draggable-card--wrong" : ""} ${isLocked ? "draggable-card--locked" : ""}`}
+        className={`draggable-card ${isSelected ? "draggable-card--selected" : ""} ${isWrong ? "draggable-card--wrong" : ""} ${isLocked ? "draggable-card--locked" : ""} ${isHintTarget ? "hint-target-highlight" : ""}`}
       >
         <button
           type="button"

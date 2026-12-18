@@ -4,6 +4,8 @@ import type { Diagnostic } from "../diagnostics.js";
 const AMBIGUOUS_ALL_NOT = /\b(?:all|every)\b[^.!?]*(?:\bnot\b|n['’]t\b)/i;
 const VAGUE_LOGIC_WORD =
   /\b(?:about|almost|approximately|around|many|maybe|near|nearby|probably|several|soon)\b/i;
+const UI_BUTTON_LEAK =
+  /\b(?:tap|click|press)\s+(?:["'‘“][^"'’”]+["'’”]|the\s+(?:button|card|option|one)\b)/i;
 
 function indexStringKeysFromValue(value: unknown, line: number, out: Map<string, number>): void {
   if (typeof value === "string") {
@@ -82,6 +84,18 @@ export function lintReadability(program: CaseProgramV1, file: string): Diagnosti
         column: 1,
         message: `Ambiguous quantifier 'all ... not' phrasing: "${text}".`,
         suggestion: "Rewrite clearly as 'none ...' or 'not every ...' / 'some ... do not'.",
+      });
+    }
+
+    if (UI_BUTTON_LEAK.test(text)) {
+      diagnostics.push({
+        code: "CC-12",
+        severity: "warning",
+        file,
+        line,
+        column: 1,
+        message: `Text tells player which UI control to tap: "${text}".`,
+        suggestion: "Guide reasoning in story terms without naming clickable UI button labels.",
       });
     }
 

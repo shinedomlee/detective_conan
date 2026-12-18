@@ -1,7 +1,6 @@
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { CaseProgramV1, PlayEvent, RuntimeRegistries, VMSnapshot } from "@dc/core";
-import { isAssessmentEvent, segmentCaseRuns } from "@dc/engine";
-import { BackupControls } from "../shell/BackupControls.js";
+import { buildReasoningAutopsy, isAssessmentEvent, segmentCaseRuns } from "@dc/engine";
 
 const LazyReasoningAutopsyPanel = React.lazy(() =>
   import("../autopsy/ReasoningAutopsyPanel.js").then((m) => ({
@@ -13,6 +12,11 @@ export interface CaseWrapUpProps {
   mode: "card.award" | "carry" | "end";
   unitId?: string;
   carryText?: string;
+  nextIsCardAward?: boolean;
+  isCheckPack?: boolean;
+  allowReplay?: boolean;
+  parentPeekUnlocked?: boolean;
+  pinDialogOpen?: boolean;
   snapshot: VMSnapshot;
   program?: CaseProgramV1;
   profileId?: string;
@@ -23,12 +27,18 @@ export interface CaseWrapUpProps {
   onRestartCase: () => void;
   onBackToCases?: () => void;
   onOpenParentDashboard?: () => void;
+  onRequestParentPeek?: () => void;
 }
 
 export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
   mode,
   unitId,
   carryText,
+  nextIsCardAward,
+  isCheckPack = false,
+  allowReplay = true,
+  parentPeekUnlocked = false,
+  pinDialogOpen = false,
   snapshot,
   program,
   profileId,
@@ -39,8 +49,21 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
   onRestartCase,
   onBackToCases,
   onOpenParentDashboard,
+  onRequestParentPeek,
 }) => {
   const [tab, setTab] = useState<"player" | "parent" | "autopsy">("player");
+  const [pendingUnlockTab, setPendingUnlockTab] = useState<"parent" | "autopsy" | null>(null);
+  const wasPinOpenRef = useRef(pinDialogOpen);
+
+  useEffect(() => {
+    if (parentPeekUnlocked && pendingUnlockTab) {
+      setTab(pendingUnlockTab);
+      setPendingUnlockTab(null);
+    } else if (wasPinOpenRef.current && !pinDialogOpen && !parentPeekUnlocked) {
+      setPendingUnlockTab(null);
+    }
+    wasPinOpenRef.current = pinDialogOpen;
+  }, [parentPeekUnlocked, pendingUnlockTab, pinDialogOpen]);
 
   const cardUnits = unitId ? [unitId] : snapshot.earnedCards;
   const primaryUnitId = cardUnits[0];
@@ -57,10 +80,14 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
     const uniqueTraps = [...new Set(latestRunEvents.flatMap((e) => e.traps))];
     const provedEvent = [...latestRunEvents].reverse().find((e) => e.proofStatus === "proved");
     const loggedObjectives = [...new Set(latestRunEvents.flatMap((e) => e.assesses))];
-    return { totalHints, uniqueTraps, provedEvent, loggedObjectives, latestRunEvents };
-  }, [events]);
+    const autopsy = program
+      ? buildReasoningAutopsy(program, latestRunEvents, profileId ? { profileId } : undefined)
+      : null;
+    return { totalHints, uniqueTraps, provedEvent, loggedObjectives, latestRunEvents, autopsy };
+  }, [events, profileId, program]);
 
-  const { totalHints, uniqueTraps, provedEvent, loggedObjectives } = latestSummary;
+  const { totalHints, uniqueTraps, provedEvent, loggedObjectives, autopsy } = latestSummary;
+  const caseTitle = program ? (program.strings[program.header.titleKey] ?? snapshot.caseId) : snapshot.caseId;
 
   return (
     <section
@@ -80,7 +107,9 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
             borderBottom: "2px solid #e2e8f0",
           }}
         >
-          <h2 style={{ fontSize: "1.15rem", fontWeight: 800 }}>Case {snapshot.caseId} Complete!</h2>
+          <h2 style={{ fontSize: "1.15rem", fontWeight: 800 }} data-case-id={snapshot.caseId}>
+            {caseTitle} &mdash; {isCheckPack ? "Check-In Complete!" : "Case Solved!"}
+          </h2>
           <div className="size-group" role="group" aria-label="Wrap-up view mode">
             <button
               type="button"
@@ -107,7 +136,14 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
                 background: tab === "parent" ? "var(--comic-cobalt)" : "#FFFFFF",
                 color: tab === "parent" ? "#FFFFFF" : "var(--comic-ink)",
               }}
-              onClick={() => setTab("parent")}
+              onClick={() => {
+                if (parentPeekUnlocked || !onRequestParentPeek) {
+                  setTab("parent");
+                } else {
+                  setPendingUnlockTab("parent");
+                  onRequestParentPeek();
+                }
+              }}
             >
               Parent peek
             </button>
@@ -122,7 +158,14 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
                 background: tab === "autopsy" ? "var(--comic-cobalt)" : "#FFFFFF",
                 color: tab === "autopsy" ? "#FFFFFF" : "var(--comic-ink)",
               }}
-              onClick={() => setTab("autopsy")}
+              onClick={() => {
+                if (isCheckPack && !parentPeekUnlocked && onRequestParentPeek) {
+                  setPendingUnlockTab("autopsy");
+                  onRequestParentPeek();
+                } else {
+                  setTab("autopsy");
+                }
+              }}
             >
               Autopsy
             </button>
@@ -200,7 +243,7 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
             >
               <div style={{ flex: "1 1 280px" }}>
                 <div style={{ fontSize: "0.78rem", fontWeight: 800, color: "var(--comic-amber-text)" }}>
-                  Try this at home (Carry Prompt)
+                  Try this at home
                 </div>
                 <p style={{ margin: "0.25rem 0 0", fontWeight: 800 }}>&ldquo;{carryText}&rdquo;</p>
               </div>
@@ -215,6 +258,36 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
             </div>
           )}
 
+          {mode === "end" && autopsy && !isCheckPack && (() => {
+            const firstTryCount = autopsy.steps.filter((s) => s.attempts <= 1).length;
+            return (
+              <div
+                className="comic-panel-sm"
+                style={{ padding: "0.85rem 1rem", background: "var(--comic-sky)" }}
+                data-testid="kid-autopsy-recap"
+              >
+                <div style={{ fontSize: "0.78rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.35rem" }}>
+                  Your Detective Recap
+                </div>
+                <ul style={{ margin: 0, paddingLeft: "1.1rem", display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.88rem", fontWeight: 700 }}>
+                  <li>
+                    {provedEvent
+                      ? `Final proof backed with ${provedEvent.attachedClues?.length ?? 0} clue(s).`
+                      : "Case walkthrough finished."}
+                  </li>
+                  <li>
+                    Solved {firstTryCount} of {autopsy.steps.length} reasoning steps on the first try
+                    {uniqueTraps.length > 0 ? ` and spotted ${uniqueTraps.length} tricky trap(s).` : "."}
+                  </li>
+                  <li>
+                    Earned {snapshot.reputationStars} of 3 detective stars
+                    {unitDef ? ` plus the "${unitDef.kidName}" Casebook card.` : "."}
+                  </li>
+                </ul>
+              </div>
+            );
+          })()}
+
           {mode !== "end" && onContinue && (
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button
@@ -223,40 +296,37 @@ export const CaseWrapUp: React.FC<CaseWrapUpProps> = ({
                 className="comic-btn comic-btn--primary"
                 onClick={onContinue}
               >
-                {mode === "card.award" ? "Continue to Carry Prompt" : "Finish Case"}
+                {mode === "card.award"
+                  ? nextIsCardAward
+                    ? "Next Casebook Card"
+                    : "Continue to Take-Home Tip"
+                  : "Finish Case"}
               </button>
             </div>
           )}
 
           {mode === "end" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", alignItems: "flex-end" }}>
-              <BackupControls
-                variant="comic"
-                importAriaLabel="Import save JSON file"
-                onExportBackup={onExportBackup}
-                trailingActions={
-                  <>
-                    <button
-                      type="button"
-                      data-testid="restart-case-btn"
-                      className="comic-btn comic-btn--primary"
-                      onClick={onRestartCase}
-                    >
-                      Play Case Again
-                    </button>
-                    {onBackToCases && (
-                      <button
-                        type="button"
-                        data-testid="wrap-back-cases-btn"
-                        className="comic-btn comic-btn--ghost"
-                        onClick={onBackToCases}
-                      >
-                        Back to Casebook
-                      </button>
-                    )}
-                  </>
-                }
-              />
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.6rem", justifyContent: "flex-end" }}>
+              {allowReplay && (
+                <button
+                  type="button"
+                  data-testid="restart-case-btn"
+                  className="comic-btn comic-btn--primary"
+                  onClick={onRestartCase}
+                >
+                  Play Case Again
+                </button>
+              )}
+              {onBackToCases && (
+                <button
+                  type="button"
+                  data-testid="wrap-back-cases-btn"
+                  className="comic-btn comic-btn--ghost"
+                  onClick={onBackToCases}
+                >
+                  Back to Casebook
+                </button>
+              )}
             </div>
           )}
         </div>

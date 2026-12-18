@@ -1,15 +1,15 @@
 ---
 id: CHECK-R1-POST
-version: "1.1.0"
+version: "1.2.0"
 title: Follow-up Check (Form B)
 casebook: CHECK-R1
 order: 2
 rank: R1
 setting: school
 kind: check
-units: [F1, E1, I1, C1, D7, I6]
-assesses: [F1.R1.a, E1.R1.a, I1.R1.a, C1.R1.a, D7.R2.a, I6.R2.a]
-minutes: 10
+units: [F1, D4, E1, I1, C1, D7, I6]
+assesses: [F1.R1.a, D4.R1.a, E1.R1.a, I1.R1.a, C1.R1.a, D7.R2.a, I6.R2.a]
+minutes: 12
 cast: [watson]
 ---
 
@@ -23,7 +23,7 @@ items:
     answer: saw
   - text: "Chef Hana said the timer rang twice."
     answer: heard
-  - text: "A hurried runner probably brushed the wall."
+  - text: "A hurried runner brushed the plaster wall."
     answer: thinks
 :::
 
@@ -36,7 +36,7 @@ items:
     answer: saw
   - text: "Leo told Mei the back bell buzzed early."
     answer: heard
-  - text: "The cat must have pushed the lid sideways."
+  - text: "The cat pushed the lid off sideways."
     answer: thinks
 :::
 
@@ -44,13 +44,13 @@ items:
 ::: interact choose chk-post-e1-a
 pattern: E1-P1
 assesses: [E1.R1.a]
-prompt: "Pick the rule matching every badge scan, plus its backing evidence."
+prompt: "Which rule holds for every Gate 3 card scan, and which card backs it?"
 evidence:
-  - { id: ev1, text: "Scan table: Cards with blue stripes opened Gate 3 every time." }
-  - { id: ev2, text: "Sky outside looked sunny today." }
+  - { id: ev1, text: "Gate 3 rejected striped cards without blue ink; plain cards failed too." }
+  - { id: ev2, text: "Sky outside looked bright blue all noon." }
 options:
-  - { id: r_blue, text: "Blue-striped cards open Gate 3." }
-  - { id: r_sun, text: "Sunny weather unlocks Gate 3." }
+  - { id: r_blue, text: "Gate 3 opens only when scanned with a blue-striped badge." }
+  - { id: r_sun, text: "Bright blue noon skies unlock Gate 3 automatically." }
 answer: r_blue
 validSupportClues: [ev1]
 traps: { r_sun: E1-T1 }
@@ -61,13 +61,13 @@ wrongClueTrap: E1-T2
 ::: interact choose chk-post-e1-b
 pattern: E1-P1
 assesses: [E1.R1.a]
-prompt: "Pick the rule proven by every oven test, plus its supporting clue."
+prompt: "Which oven rule fits every toaster run, plus its supporting evidence?"
 evidence:
-  - { id: ev1, text: "Bake sheet: Only trays stamped #4 toasted in two minutes." }
-  - { id: ev2, text: "The apron on the peg was yellow." }
+  - { id: ev1, text: "Trays #1 and #2 stayed cool at two minutes; #4 browned evenly every run." }
+  - { id: ev2, text: "The apron on the corner peg was yellow." }
 options:
-  - { id: r_tray, text: "Only tray #4 toasts in two minutes." }
-  - { id: r_apron, text: "Yellow aprons toast bread faster." }
+  - { id: r_tray, text: "Among those numbered trays, #4 is the fast-toasting tray." }
+  - { id: r_apron, text: "Wearing a yellow apron speeds up the wall toaster." }
 answer: r_tray
 validSupportClues: [ev1]
 traps: { r_apron: E1-T1 }
@@ -78,7 +78,7 @@ wrongClueTrap: E1-T2
 ::: interact probe chk-post-i1-a
 pattern: I1-P1
 assesses: [I1.R1.a]
-prompt: "Change ONLY Wing Fold while holding Paper Weight steady."
+prompt: "Run a glider trial to test whether Wing Fold increases distance, then pick your finding."
 targetFactor: wing
 factors:
   - id: wing
@@ -96,10 +96,10 @@ baselineResult: "Glided 3 meters"
 outcomes:
   - when: { wing: narrow, paper: thin }
     result: "Glided 6 meters"
-defaultResult: "Unclear (changed two factors)"
+defaultResult: "Mixed settings — hard to separate which change helped"
 conclusions:
   - { id: c_wing, text: "Narrow folds made the plane glide farther." }
-  - { id: c_paper, text: "Paper weight decided the flight." }
+  - { id: c_paper, text: "Paper weight decided the distance." }
 answer: c_wing
 requireFairTest: true
 unfairTestTrap: I1-T1
@@ -110,7 +110,7 @@ traps: { c_paper: I1-T2 }
 ::: interact probe chk-post-i1-b
 pattern: I1-P1
 assesses: [I1.R1.a]
-prompt: "Change ONLY Stir Speed while keeping Spoon Size steady."
+prompt: "Run a drink test to find whether Stir Speed speeds dissolving, then choose your conclusion."
 targetFactor: stir
 factors:
   - id: stir
@@ -128,10 +128,10 @@ baselineResult: "Dissolved in 40s"
 outcomes:
   - when: { stir: fast, spoon: small }
     result: "Dissolved in 12s"
-defaultResult: "Unclear (changed two factors)"
+defaultResult: "Mixed settings — hard to isolate the real cause"
 conclusions:
   - { id: c_stir, text: "Fast stirring dissolved the sugar much quicker." }
-  - { id: c_spoon, text: "Spoon size caused the speed-up." }
+  - { id: c_spoon, text: "Spoon size caused the faster dissolve." }
 answer: c_stir
 requireFairTest: true
 unfairTestTrap: I1-T1
@@ -142,13 +142,13 @@ traps: { c_spoon: I1-T2 }
 ::: interact choose chk-post-c1-a
 pattern: C1-P1
 assesses: [C1.R1.a]
-prompt: "Pick the reliable report and backing clue."
+prompt: "Which kitchen report is stronger evidence, and which card backs it?"
 evidence:
-  - { id: w1, text: "Sam checked the signed cabinet book under clear lamp light." }
-  - { id: w2, text: "Everyone at lunch shouted a wild guess." }
+  - { id: w1, text: "Sam checked the signed pantry book under bright overhead lights." }
+  - { id: w2, text: "Three older pupils repeated the same hallway rumor at lunch." }
 options:
-  - { id: opt_sam, text: "Sam checked the signed logbook directly." }
-  - { id: opt_crowd, text: "The loud lunch crowd must be right." }
+  - { id: opt_sam, text: "Sam checked the signed record directly in bright light." }
+  - { id: opt_crowd, text: "Three lunch pupils agreed, so the rumor settles it." }
 answer: opt_sam
 validSupportClues: [w1]
 traps: { opt_crowd: C1-T1 }
@@ -159,13 +159,13 @@ wrongClueTrap: C1-T2
 ::: interact choose chk-post-c1-b
 pattern: C1-P1
 assesses: [C1.R1.a]
-prompt: "Pick the trustworthy porch witness and supporting clue."
+prompt: "Which porch observation should we trust more, and why?"
 evidence:
   - { id: w1, text: "Mei stood two steps from the mailbox and read the label clearly." }
-  - { id: w2, text: "Bumble guessed from across the street behind a bus." }
+  - { id: w2, text: "Bumble peered through fog from across the street." }
 options:
-  - { id: opt_mei, text: "Mei had a close, unblocked view of the mailbox." }
-  - { id: opt_bumble, text: "Bumble saw clearly behind the parked bus." }
+  - { id: opt_mei, text: "Mei had a close, clear view of the mailbox label." }
+  - { id: opt_bumble, text: "Bumble watches this street often, so Bumble's peek counts." }
 answer: opt_mei
 validSupportClues: [w1]
 traps: { opt_bumble: C1-T1 }
@@ -176,13 +176,13 @@ wrongClueTrap: C1-T2
 ::: interact choose chk-post-d7-a
 pattern: D7-P1
 assesses: [D7.R2.a]
-prompt: "Follow both library rules forward and attach the matching rule card."
+prompt: "What follows from both library rules together, and which card proves it?"
 evidence:
-  - { id: d1, text: "Card A: Rare book -> Glass case -> Librarian code." }
-  - { id: d2, text: "Card B: Paper bookmarks come in green or blue." }
+  - { id: d1, text: "Notice: Rare book -> Glass case -> Librarian code." }
+  - { id: d2, text: "Note: Paper bookmarks come in green or blue." }
 options:
   - { id: r_fwd, text: "If it is a rare book, you need the librarian code." }
-  - { id: r_rev, text: "Using the librarian code makes any booklet rare." }
+  - { id: r_rev, text: "Using the librarian code proves any booklet is rare." }
 answer: r_fwd
 validSupportClues: [d1]
 traps: { r_rev: D7-T1 }
@@ -193,13 +193,13 @@ wrongClueTrap: D7-T2
 ::: interact choose chk-post-d7-b
 pattern: D7-P1
 assesses: [D7.R2.a]
-prompt: "Chain both ferry rules forward and pick the proving card."
+prompt: "Follow both harbor notices forward and attach the proving card."
 evidence:
-  - { id: d1, text: "Card A: High tide -> Pier A closes -> Ferry moves to Pier B." }
-  - { id: d2, text: "Card B: Ticket stubs are printed on thick paper." }
+  - { id: d1, text: "Notice: High tide -> Pier A closes -> Ferry moves to Pier B." }
+  - { id: d2, text: "Note: Ticket stubs are printed on thick paper." }
 options:
   - { id: r_fwd, text: "High tide moves the ferry over to Pier B." }
-  - { id: r_rev, text: "Pier B means the tide must stay low." }
+  - { id: r_rev, text: "Docking at Pier B proves the tide is currently low." }
 answer: r_fwd
 validSupportClues: [d1]
 traps: { r_rev: D7-T1 }
@@ -217,11 +217,11 @@ stops:
   - { id: likely, label: Likely, value: 80 }
   - { id: certain, label: Certain, value: 100 }
 items:
-  - text: "A plain green plastic latch came from the 92 green boxes."
+  - text: "A plain green plastic latch came from one of the 92 green boxes."
     answer: likely
     acceptedStops: [possible]
     traps: { impossible: I6-T1, certain: I6-T2 }
-  - text: "A room holding zero tin boxes dropped a rusty tin corner."
+  - text: "A bin holding zero tin boxes dropped a rusty tin corner."
     answer: impossible
     traps: { possible: I6-T2, likely: I6-T1, certain: I6-T2 }
 :::
@@ -241,7 +241,31 @@ items:
     answer: likely
     acceptedStops: [possible]
     traps: { impossible: I6-T1, certain: I6-T2 }
-  - text: "A jar containing only pink erasers yields a green eraser."
-    answer: impossible
-    traps: { possible: I6-T2, likely: I6-T1, certain: I6-T2 }
+  - text: "An art table holding only one purple pencil still dropped a purple smudge."
+    answer: possible
+    traps: { impossible: I6-T2, likely: I6-T1, certain: I6-T1 }
+:::
+
+## Task 13 — If-Then Rule A (Deduction) {beat: try}
+WATSON: Art-room rule: If paint spills by a bench, red towels soak it up. Safe move or trap?
+::: interact classify chk-post-d4-a
+pattern: D4-P1
+assesses: [D4.R1.a]
+items:
+  - text: "Every red towel stayed dry, so no paint spilled by the bench."
+    answer: safe
+  - text: "A red towel is damp, so paint must have spilled by the bench."
+    answer: trap
+:::
+
+## Task 14 — If-Then Rule B (Deduction) {beat: try}
+WATSON: Library rule: If a cart enters Storage B, the bell dings twice. Safe move or trap?
+::: interact classify chk-post-d4-b
+pattern: D4-P1
+assesses: [D4.R1.a]
+items:
+  - text: "The bell rang twice, so a cart must have entered Storage B."
+    answer: trap
+  - text: "The bell stayed silent, so no cart entered Storage B."
+    answer: safe
 :::

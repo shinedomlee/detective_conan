@@ -7,6 +7,7 @@ import {
 import { getVisibleEntityAttributes } from "@dc/engine";
 import type { z } from "zod";
 import type { ComponentHostProps } from "../../host/types.js";
+import { AttributeChips, formatClueSourceLabel } from "../shared/AttributeChips.js";
 
 type ConfidenceLevel = z.output<typeof ConfidenceLevelSchema>;
 
@@ -47,8 +48,8 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
     parsedInitial.selectedAnswer ?? null
   );
   const [attachedClues, setAttachedClues] = useState<string[]>(parsedInitial.attachedClues ?? []);
-  const [confidence, setConfidence] = useState<ConfidenceLevel>(
-    parsedInitial.confidence ?? "think"
+  const [confidence, setConfidence] = useState<ConfidenceLevel | null>(
+    parsedInitial.confidence ?? null
   );
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
   const [mountTime] = useState<number>(() => Date.now());
@@ -57,18 +58,18 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
     const d = (initialDraft as AccuseDraft | undefined) ?? {};
     setSelectedAnswer(d.selectedAnswer ?? null);
     setAttachedClues(d.attachedClues ?? []);
-    setConfidence(d.confidence ?? "think");
+    setConfidence(d.confidence ?? null);
   }, [initialDraft]);
 
   const emitDraft = (
     nextAns: string | null,
     nextClues: string[],
-    nextConf: ConfidenceLevel
+    nextConf: ConfidenceLevel | null
   ) => {
     onDraftChange({
       selectedAnswer: nextAns,
       attachedClues: nextClues,
-      ...(config.confidence ? { confidence: nextConf } : {}),
+      ...(config.confidence && nextConf ? { confidence: nextConf } : {}),
     });
   };
 
@@ -88,13 +89,19 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
       speak(msg);
       return;
     }
+    if (config.confidence && !confidence) {
+      const msg = "Pick how sure you are (Guess, Think, or Sure!) before presenting your proof.";
+      setValidationMsg(msg);
+      speak(msg);
+      return;
+    }
     setValidationMsg(null);
     onSubmit({
       status: "correct", // Authoritatively verified by VM `SUBMIT_ACCUSE`
       traps: [],
       answer: selectedAnswer,
       attachedClues,
-      ...(config.confidence ? { confidence } : {}),
+      ...(config.confidence && confidence ? { confidence } : {}),
       attempts: (context?.attempts ?? 0) + 1,
       hintsUsed: 0,
       durationMs: Math.max(0, Date.now() - mountTime),
@@ -112,12 +119,22 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
 
       {isReview && (() => {
         const proofSpec = context?.proofs?.[config.unknown];
+        const formatActorName = (id: string | null) => {
+          if (!id) return "none";
+          if (id === "cant_tell") return "Not enough clues yet";
+          return context?.cast?.[id]?.name ?? id.charAt(0).toUpperCase() + id.slice(1);
+        };
+        const proofClueLabels =
+          proofSpec?.sets[0]?.map((cid) => {
+            const idx = revealedClues.indexOf(cid);
+            return idx >= 0 ? `Clue ${idx + 1}` : cid;
+          }) ?? [];
         return (
           <div className="comic-panel-sm review-summary-banner" data-testid="accuse-review-banner">
             <strong>Review Mode:</strong>{" "}
-            Your answer: <strong>{selectedAnswer ?? "none"}</strong>
+            Your answer: <strong>{formatActorName(selectedAnswer)}</strong>
             {proofSpec
-              ? ` | Expected: ${config.cantTellExpected || proofSpec.sets.length === 0 ? "cant_tell" : proofSpec.answer}${!config.cantTellExpected && proofSpec.sets[0]?.length ? ` (Proof clues: ${proofSpec.sets[0].join(", ")})` : ""}`
+              ? ` | Expected: ${config.cantTellExpected || proofSpec.sets.length === 0 ? "Not enough clues yet" : formatActorName(proofSpec.answer)}${!config.cantTellExpected && proofClueLabels.length ? ` (${proofClueLabels.join(", ")})` : ""}`
               : ""}
           </div>
         );
@@ -161,10 +178,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
               world && collectionName
                 ? getVisibleEntityAttributes(world, collectionName, id, revealedClues)
                 : {};
-            const attrValues = Object.entries(visibleAttrs)
-              .map(([k, v]) => `${k}: ${String(v)}`)
-              .join(", ");
-            const sub = attrValues ? ` (${attrValues})` : "";
+            const attrEntries = Object.entries(visibleAttrs);
             const picked = selectedAnswer === id;
             return (
               <button
@@ -178,6 +192,8 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
                   background: picked ? "var(--comic-cobalt)" : "var(--comic-tint)",
                   color: picked ? "#FFFFFF" : "var(--comic-ink)",
                   boxShadow: "none",
+                  gap: "0.45rem",
+                  flexWrap: "wrap",
                 }}
                 onClick={() => {
                   if (isReview) return;
@@ -186,8 +202,8 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
                   emitDraft(id, attachedClues, confidence);
                 }}
               >
-                {name}
-                {sub}
+                <span>{name}</span>
+                {attrEntries.length > 0 && <AttributeChips attrs={attrEntries} />}
               </button>
             );
           })}
@@ -228,6 +244,8 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
             if (!clue) return null;
             const attached = attachedClues.includes(clueId);
             const clueText = resolveText(clue.textKey);
+            const clueIdx = revealedClues.indexOf(clueId);
+            const sourceLabel = formatClueSourceLabel(clue.source);
             return (
               <button
                 key={clueId}
@@ -262,7 +280,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
                       marginRight: "0.4rem",
                     }}
                   >
-                    {clueId}: {clue.source}
+                    Clue {clueIdx + 1} · {sourceLabel}
                   </span>
                   <span style={{ fontWeight: 700, fontSize: "0.88em" }}>{clueText}</span>
                 </div>
@@ -300,6 +318,7 @@ export const AccuseComponent: React.FC<ComponentHostProps<CompiledAccuseConfig>>
                   }}
                   onClick={() => {
                     if (isReview) return;
+                    setValidationMsg(null);
                     setConfidence(opt.id);
                     emitDraft(selectedAnswer, attachedClues, opt.id);
                   }}

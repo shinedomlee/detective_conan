@@ -11,6 +11,7 @@ export interface CompiledCaseArtifact {
   units?: string[];
   assesses?: string[];
   minutes?: number;
+  setting?: string;
 }
 
 /**
@@ -67,6 +68,7 @@ export async function buildPackManifest(
       ...(art.units !== undefined ? { units: art.units } : {}),
       ...(art.assesses !== undefined ? { assesses: art.assesses } : {}),
       ...(art.minutes !== undefined ? { minutes: art.minutes } : {}),
+      ...(art.setting !== undefined ? { setting: art.setting } : {}),
     }))
   );
 

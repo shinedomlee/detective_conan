@@ -365,7 +365,7 @@ export function analyzeCaseCfg(program: CaseProgramV1, file: string): Diagnostic
       }
     }
 
-    if (instr.op === "interact" && instr.component === "choose@1") {
+    if (instr.op === "interact" && instr.component === "choose@1" && instr.mode !== "demo") {
       const validSupportClues = instr.config["validSupportClues"];
       const hasInlineEvidence = Array.isArray(instr.config["evidence"]);
       if (

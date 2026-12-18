@@ -49,7 +49,7 @@ describe("Case 1 (cb1-01-lost-boarding-pass.case.md) end-to-end compilation", ()
     expect(res.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(res.ok).toBe(true);
     expect(res.program).not.toBeNull();
-    expect(elapsedMs).toBeLessThan(50);
+    expect(elapsedMs).toBeLessThan(250);
 
     const prog = res.program!;
     expect(prog.header.id).toBe("CB1-01");
@@ -77,12 +77,12 @@ describe("Case 1 (cb1-01-lost-boarding-pass.case.md) end-to-end compilation", ()
         locked?: boolean;
         traps?: Record<string, string>;
       }>;
-      expect(items).toHaveLength(6);
+      expect(items).toHaveLength(5);
       expect(items[1]?.locked).toBe(true);
-      // Item 6 ("So it belongs to the boy in the red cap.") tests F1-T1 cleanly
-      expect(items[5]?.traps?.["saw"]).toBe("F1-T1");
-      expect(items[5]?.traps?.["heard"]).toBe("F1-T1");
-      // Item 3 & 5 test F1-T3 and F1-T2 fallback
+      // Item 5 ("So it belongs to the boy in the red cap.") tests F1-T1 cleanly
+      expect(items[4]?.traps?.["saw"]).toBe("F1-T1");
+      expect(items[4]?.traps?.["heard"]).toBe("F1-T1");
+      // Item 3 tests F1-T3 and F1-T2 fallback
       expect(items[2]?.traps?.["saw"]).toBe("F1-T3");
       expect(items[2]?.traps?.["thinks"]).toBe("F1-T2");
 

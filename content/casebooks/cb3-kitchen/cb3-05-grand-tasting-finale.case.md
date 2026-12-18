@@ -8,7 +8,7 @@ rank: R1
 setting: kitchen
 units: [E5, I5, C5]
 assesses: [E5.R1.a, I5.R1.a, C5.R1.a]
-minutes: 14
+minutes: 10
 cast: [watson, hasty, chef_hana, prof_lim, sam, mei]
 tools: [notebook, clueBoard, casebook]
 watsonPrompt: "Ask why Lucky Ladle fails and why K1 plus K2 settle Sam cleanly."

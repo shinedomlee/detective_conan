@@ -8,9 +8,10 @@ rank: R1
 setting: kitchen
 units: [D3, C2, I1]
 assesses: [D3.R1.a, C2.R1.a, I1.R1.a]
-minutes: 14
+minutes: 12
 cast: [watson, hasty, chef_hana, leo, tomas]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask how the 16:10 vs 16:25 timeline and heat test clear Leo."
 
 world:
   people:
@@ -101,7 +102,7 @@ WATSON: Now prove with one fair mini-bake whether heat or shelf burned the crust
 ::: interact probe oven-fair-test
 pattern: I1-P1
 assesses: [I1.R1.a]
-prompt: "Change ONLY Oven Heat while keeping Shelf Slot at Middle."
+prompt: "Run a mini-bake trial to test whether Oven Heat caused the dark crust."
 targetFactor: heat
 factors:
   - id: heat
@@ -119,7 +120,7 @@ baselineResult: "Golden flaky crust"
 outcomes:
   - when: { heat: hot, shelf: middle }
     result: "Dark burnt edges"
-defaultResult: "Unclear (changed two oven controls)"
+defaultResult: "Mixed settings — hard to tell which oven setting charred it"
 conclusions:
   - { id: conc_heat, text: "220C heat burned the crust edges." }
   - { id: conc_shelf, text: "Shelf slot caused the burn." }

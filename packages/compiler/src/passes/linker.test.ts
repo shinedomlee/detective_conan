@@ -518,5 +518,46 @@ question: Who?
     expect(
       badLinkRes.diagnostics.some((d) => d.code === "CC-05" && d.message.includes("link@1 'lk'"))
     ).toBe(true);
+
+    // @demo on choose@1 and suppose@1 works as non-locking walkthrough
+    const nonLockingDemoSrc = makeCase(`
+## Hook {beat: hook}
+@scene gate7-morning
+@enter WATSON left
+WATSON: Test choose demo.
+## Model {beat: model}
+@demo ch item 2
+## Try {beat: try}
+@clue K1
+::: interact choose ch
+assesses: [F1.R1.a]
+options:
+  - { id: o1, text: "True rule" }
+  - { id: o2, text: "False rule" }
+answer: o1
+validSupportClues: [K1]
+traps: { o2: F1-T1 }
+wrongClueTrap: F1-T2
+hints:
+  - "Hint 1."
+  - "Hint 2."
+:::
+@on correct
+WATSON: Good.
+@end
+## Prove {beat: prove}
+::: accuse owner
+question: Who?
+:::
+## Name {beat: name}
+@card F1
+## Carry {beat: carry}
+@carry "Check"
+`);
+    const demoParsed = parseCasefile(nonLockingDemoSrc, "demo-choose.case.md");
+    const demoLinked = linkCasefile(demoParsed.ast, mockRegistries);
+    expect(demoLinked.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const chInt = demoLinked.linked?.interactions.get("ch");
+    expect(chInt?.demoItemIndices).toEqual([]);
   });
 });

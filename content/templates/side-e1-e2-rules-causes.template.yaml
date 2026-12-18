@@ -48,7 +48,7 @@ template: |
   ::: interact choose rule-pick
   pattern: E1-P1
   assesses: [E1.R1.a]
-  prompt: "Pick the rule proven by Clue K1 and attach Clue K1."
+  prompt: "Pick the rule proven by the Clue Board and attach that matching card."
   options:
     - { id: rule_right, text: "Only the {{rightKey}} unlocks Lock A and Lock B." }
     - { id: rule_wrong, text: "Any plain tray unlocks Lock A and Lock B." }
@@ -58,7 +58,7 @@ template: |
   wrongClueTrap: E1-T2
   hints:
     - "Check which rule fits both Lock A and Lock B."
-    - "Pick Clue K1 on your Clue Board as backing evidence."
+    - "Pick the lock-check card on your Clue Board as backing evidence."
   :::
   ::: interact link cause-map
   pattern: E2-P1
@@ -97,13 +97,13 @@ instances:
       order: 113
       setting: airport
       scene: crew-lounge
-      rightKey: star_key
-      wrongKey: dot_key
+      rightKey: "Star Key"
+      wrongKey: "Dot Key"
   - id: SIDE-E1-E2-KITCHEN
     params:
       title: "Side Case: Pantry Latch"
       order: 114
       setting: kitchen
       scene: home-kitchen
-      rightKey: brass_key
-      wrongKey: tin_key
+      rightKey: "Brass Key"
+      wrongKey: "Tin Key"

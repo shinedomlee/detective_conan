@@ -8,9 +8,10 @@ rank: R1
 setting: kitchen
 units: [C3, C5]
 assesses: [C3.R1.a, C5.R1.a]
-minutes: 12
+minutes: 10
 cast: [watson, hasty, chef_hana, ali, mei]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why blaming sand alone was a weak trick before checking cocoa crumbs."
 
 world:
   people:
@@ -97,7 +98,7 @@ items:
     answer: sure
     traps: { guess: C5-T2, think: C5-T2 }
 hints:
-  - "If two suspects still fit, can you claim 100% Sure?"
+  - "If two suspects still fit, can you claim Certain?"
   - "When zero rivals remain, you earn Sure!"
 :::
 @on trap C5-T1
@@ -107,7 +108,7 @@ WATSON: Wait — zero rivals remain once unique cocoa crumbs match one mitt!
 @on correct
 @clue K1
 @clue K2
-WATSON: Well calibrated! Clues K1 and K2 point straight to the snacker.
+WATSON: Well calibrated! The apron and crumb clues point straight to the snacker.
 @end
 
 ## Who tasted the cocoa cookies? {beat: prove}
@@ -116,7 +117,7 @@ question: "Who left cocoa crumbs from the cookie jar?"
 confidence: true
 :::
 @on wrong
-WATSON: Compare Clues K1 and K2 on your Clue Board.
+WATSON: Compare the apron and crumb clues on your Clue Board.
 @on correct
 @enter MEI right pose:happy
 MEI: Guessed right — Chef Hana asked me to wrap four for Grandpa!

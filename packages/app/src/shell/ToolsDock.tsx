@@ -8,7 +8,6 @@ export interface ToolsDockProps {
   cardCount: number;
   activeDrawerTab: DrawerTab | null;
   onOpenDrawer: (tab: DrawerTab) => void;
-  onExportBackup: () => void;
 }
 
 export const ToolsDock: React.FC<ToolsDockProps> = ({
@@ -17,7 +16,6 @@ export const ToolsDock: React.FC<ToolsDockProps> = ({
   cardCount,
   activeDrawerTab,
   onOpenDrawer,
-  onExportBackup,
 }) => {
   const casebookUnlocked = unlockedTools.includes("casebook") || cardCount > 0;
   return (
@@ -84,15 +82,6 @@ export const ToolsDock: React.FC<ToolsDockProps> = ({
             )}
           </button>
         </div>
-
-        <button
-          type="button"
-          className="control-btn tools-backup-btn"
-          style={{ fontSize: "0.75rem" }}
-          onClick={onExportBackup}
-        >
-          Backup JSON
-        </button>
       </div>
     </footer>
   );

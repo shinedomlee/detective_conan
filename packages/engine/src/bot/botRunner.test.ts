@@ -243,7 +243,7 @@ describe("BotRunner & VM Snapshot Equivalence (EN-04, NF-11)", () => {
       const rehydrated = runBotPlaythrough(prog, { type: "happy_path" }, { snapshotRoundTripEveryStep: true });
       expect(direct.finalState.completed).toBe(true);
       expect(rehydrated.finalState).toEqual(direct.finalState);
-      expect(direct.events.length).toBeGreaterThanOrEqual(12);
+      expect(direct.events.length).toBeGreaterThanOrEqual(14);
       expect(direct.events.every((e) => e.isCheckPack === true)).toBe(true);
     }
   });

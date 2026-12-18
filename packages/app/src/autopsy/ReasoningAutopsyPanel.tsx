@@ -30,6 +30,30 @@ function formatAnswerPreview(value: unknown): string {
   }
 }
 
+const COMPONENT_LABELS: Record<string, string> = {
+  "classify@1": "Sort Cards",
+  "eliminate@1": "Rule Out",
+  "choose@1": "Choose & Back",
+  "link@1": "Cause & Effect",
+  "probe@1": "Fair Test",
+  "meter@1": "Chance Meter",
+  "grid@1": "Logic Grid",
+  "timeline@1": "Timeline",
+  "segment@1": "Split Sentence",
+  "venn@1": "Venn Circles",
+  "suppose@1": "Suppose True",
+  "accuse@1": "Final Proof",
+};
+
+function formatTrapLabel(trapId: string, registries?: RuntimeRegistries): string {
+  if (!registries) return trapId;
+  for (const unit of Object.values(registries.curriculum.units)) {
+    const def = unit.traps[trapId];
+    if (def) return def.name;
+  }
+  return trapId;
+}
+
 export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
   program,
   events,
@@ -194,7 +218,7 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
           </div>
         ) : (
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "0.45rem" }}>
-            {autopsy.clueAudit.map((clue) => {
+            {autopsy.clueAudit.map((clue, cIdx) => {
               const meta = CLUE_STATUS_META[clue.status];
               return (
                 <li
@@ -210,7 +234,7 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
                     <span style={{ fontWeight: 700, fontSize: "0.86rem" }}>
-                      [{clue.clueId}] {clue.text}
+                      Clue {cIdx + 1}: {clue.text}
                     </span>
                     <span
                       className="comic-pill"
@@ -274,9 +298,9 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
                 >
                   <div>
                     <div style={{ fontWeight: 800, fontSize: "0.9rem" }}>
-                      {idx + 1}. {step.title || step.stepId}{" "}
+                      {idx + 1}. {step.title || COMPONENT_LABELS[step.component] || step.stepId}{" "}
                       <span style={{ fontSize: "0.76rem", color: "var(--comic-muted)" }}>
-                        ({step.component})
+                        ({COMPONENT_LABELS[step.component] ?? step.component})
                       </span>
                     </div>
                     <div style={{ fontSize: "0.78rem", color: "var(--comic-muted)", marginTop: "0.15rem" }}>
@@ -290,7 +314,7 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
                       {step.traps.length > 0 ? (
                         <>
                           {" "}
-                          · Traps: <strong>{step.traps.join(", ")}</strong>
+                          · Traps: <strong>{step.traps.map((tId) => formatTrapLabel(tId, registries)).join(", ")}</strong>
                         </>
                       ) : null}
                       {watsonRating ? (
@@ -342,7 +366,9 @@ export const ReasoningAutopsyPanel: React.FC<ReasoningAutopsyPanelProps> = ({
                         }
                       >
                         Attempt {aIdx + 1} ({attemptEv.status}
-                        {attemptEv.traps.length > 0 ? `: ${attemptEv.traps.join(",")}` : ""})
+                        {attemptEv.traps.length > 0
+                          ? `: ${attemptEv.traps.map((tId) => formatTrapLabel(tId, registries)).join(", ")}`
+                          : ""})
                       </button>
                     ))}
                   </div>

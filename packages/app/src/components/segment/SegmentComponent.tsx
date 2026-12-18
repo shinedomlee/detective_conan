@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CompiledSegmentConfigSchema, type CompiledSegmentConfig } from "@dc/core";
 import { evaluateSegment } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
+import { DemoPointer } from "../shared/DemoPointer.js";
 
 function parseSegmentDraft(
   config: CompiledSegmentConfig,
@@ -29,6 +30,7 @@ export const SegmentComponent: React.FC<ComponentHostProps<CompiledSegmentConfig
   mode,
   demoItemIndex = 0,
   hidePrompt,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -76,8 +78,11 @@ export const SegmentComponent: React.FC<ComponentHostProps<CompiledSegmentConfig
       : "";
     return (
       <div className="comic-panel-sm" style={{ padding: "1rem", background: "var(--comic-sky)" }} data-testid="segment-demo-board">
-        <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          Watson&apos;s worked example (sentence {demoItemIndex + 1})
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+            Watson&apos;s worked example (sentence {demoItemIndex + 1})
+          </div>
+          <DemoPointer label="Split here" />
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
           <span className="pill-badge pill-badge--emerald">{demoItem?.leftLabelKey ? resolveText(demoItem.leftLabelKey) : "Left part"}: &ldquo;{leftText}&rdquo;</span>
@@ -129,6 +134,14 @@ export const SegmentComponent: React.FC<ComponentHostProps<CompiledSegmentConfig
         const isLocked = Boolean(item.locked || workedSet.has(itemIdx));
         const isWrong = wrongSet.has(itemIdx);
         const chosenSplit = splits[itemIdx];
+        const hintFocus =
+          hintLevel >= 1 &&
+          hintLevel < 3 &&
+          !isLocked &&
+          mode !== "review" &&
+          (wrongIndices.length > 0
+            ? wrongIndices[0] === itemIdx
+            : config.items.findIndex((it, i) => !it.locked && !workedSet.has(i) && splits[i] === undefined) === itemIdx);
         const tokens = item.tokenKeys.map(resolveText);
         const leftLabel = item.leftLabelKey ? resolveText(item.leftLabelKey) : "Part A";
         const rightLabel = item.rightLabelKey ? resolveText(item.rightLabelKey) : "Part B";
@@ -137,7 +150,7 @@ export const SegmentComponent: React.FC<ComponentHostProps<CompiledSegmentConfig
           <div
             key={itemIdx}
             data-testid={`segment-item-${itemIdx}`}
-            className={`comic-panel-sm segment-row ${isWrong ? "draggable-card--wrong" : ""} ${isLocked ? "draggable-card--locked" : ""}`}
+            className={`comic-panel-sm segment-row ${isWrong ? "draggable-card--wrong" : ""} ${isLocked ? "draggable-card--locked" : ""} ${hintFocus ? "hint-target-highlight" : ""}`}
             style={{ padding: "0.85rem", display: "flex", flexDirection: "column", gap: "0.55rem" }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { CompiledProbeConfigSchema, type CompiledProbeConfig } from "@dc/core";
 import { evaluateProbe, evaluateProbeOutcome, isFairProbeTrial } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
+import { DemoPointer } from "../shared/DemoPointer.js";
 
 interface ProbeTrial {
   settings: Record<string, string>;
@@ -40,6 +41,7 @@ export const ProbeComponent: React.FC<ComponentHostProps<CompiledProbeConfig>> =
   config: rawConfig,
   mode,
   hidePrompt,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -52,10 +54,18 @@ export const ProbeComponent: React.FC<ComponentHostProps<CompiledProbeConfig>> =
   const wrongIndices = context?.wrongIndices ?? [];
   const wrongSet = useMemo(() => new Set(wrongIndices), [wrongIndices]);
   const isReadOnly = mode === "review";
+  const conclusionTextById = (concId: string | null | undefined): string => {
+    if (!concId) return "none";
+    const found = config.conclusions.find((c) => c.id === concId);
+    return found ? resolveText(found.textKey) : concId;
+  };
 
   const [draft, setDraft] = useState<ProbeDraft>(() => parseProbeDraft(config, initialDraft));
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
   const [mountTime] = useState<number>(() => Date.now());
+  const hasFairTrial = draft.trials.some(
+    (t) => isFairProbeTrial(config.baseline, t.settings, config.targetFactor).isFair
+  );
 
   useEffect(() => {
     setDraft(parseProbeDraft(config, initialDraft));
@@ -87,8 +97,11 @@ export const ProbeComponent: React.FC<ComponentHostProps<CompiledProbeConfig>> =
         style={{ padding: "1rem", background: "var(--comic-sky)" }}
         data-testid="probe-demo-board"
       >
-        <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          Watson&apos;s worked example (Fair Single-Variable Test)
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+            Watson&apos;s worked example (Fair Single-Variable Test)
+          </div>
+          <DemoPointer label="Change 1 factor" />
         </div>
         <div className="comic-panel-sm" style={{ padding: "0.75rem", fontWeight: 700 }}>
           Keep every setting identical to the baseline except{" "}
@@ -193,7 +206,7 @@ export const ProbeComponent: React.FC<ComponentHostProps<CompiledProbeConfig>> =
           <strong>Review Mode:</strong>{" "}
           {draft.selectedConclusionId === config.answer
             ? "Chose the verified conclusion."
-            : `Your conclusion: ${draft.selectedConclusionId ?? "none"} | Correct: ${config.answer}`}
+            : `Your conclusion: ${conclusionTextById(draft.selectedConclusionId)} | Correct: ${conclusionTextById(config.answer)}`}
         </div>
       )}
 
@@ -219,8 +232,14 @@ export const ProbeComponent: React.FC<ComponentHostProps<CompiledProbeConfig>> =
       {mode !== "review" && (
         <div className="comic-panel-sm" style={{ padding: "0.85rem", display: "flex", flexDirection: "column", gap: "0.7rem" }}>
           <div style={{ fontSize: "0.85rem", fontWeight: 800 }}>Set Up Your Test Trial B:</div>
-          {config.factors.map((f) => (
-            <div key={f.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
+          {config.factors.map((f) => {
+            const hintFocus =
+              hintLevel >= 1 &&
+              hintLevel < 3 &&
+              !hasFairTrial &&
+              f.id === config.targetFactor;
+            return (
+            <div key={f.id} className={hintFocus ? "hint-target-highlight" : undefined} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem", borderRadius: "8px", padding: hintFocus ? "0.25rem 0.35rem" : undefined }}>
               <span style={{ fontWeight: 800, minWidth: "120px" }}>{resolveText(f.labelKey)}:</span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
                 {f.options.map((opt) => {
@@ -240,7 +259,8 @@ export const ProbeComponent: React.FC<ComponentHostProps<CompiledProbeConfig>> =
                 })}
               </div>
             </div>
-          ))}
+            );
+          })}
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
             <button
               type="button"
@@ -287,10 +307,11 @@ export const ProbeComponent: React.FC<ComponentHostProps<CompiledProbeConfig>> =
           const picked = draft.selectedConclusionId === conc.id;
           const isAnswer = conc.id === config.answer;
           const isWrong = wrongSet.has(idx);
+          const hintFocus = hintLevel >= 1 && hintLevel < 3 && hasFairTrial && isWrong;
           return (
             <div
               key={conc.id}
-              className={`comic-panel-sm choose-card ${picked ? "draggable-card--selected" : ""} ${isWrong ? "draggable-card--wrong" : ""}`}
+              className={`comic-panel-sm choose-card ${picked ? "draggable-card--selected" : ""} ${isWrong ? "draggable-card--wrong" : ""} ${hintFocus ? "hint-target-highlight" : ""}`}
             >
               <button
                 type="button"

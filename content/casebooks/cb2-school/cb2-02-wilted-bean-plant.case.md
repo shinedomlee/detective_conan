@@ -8,15 +8,16 @@ rank: R1
 setting: school
 units: [E3, I1]
 assesses: [E3.R1.a, I1.R1.a]
-minutes: 12
+minutes: 9
 cast: [watson, hasty, prof_lim, ali, mei]
 tools: [notebook, clueBoard, casebook]
+watsonPrompt: "Ask why only one factor changed in the fair plant test."
 
 world:
   people:
     ali: { pot: window, soil: damp }
     mei: { pot: shelf, soil: dry }
-  shown: [people.soil]
+  shown: []
   unknown:
     plant: { one_of: people }
   truth:
@@ -51,11 +52,12 @@ WATSON: Let's compare rival stories and run a fair plant test.
 
 ## Watson shows how {beat: model}
 @pose WATSON pointing
-WATSON: To test if the heater dried it, change ONLY heater air. Keep water equal!
-
-## Compare and test {beat: try}
 @clue K0
 @clue K1
+@demo wilt-theory item 2
+WATSON: Compare each explanation against every clue before choosing one!
+
+## Compare and test {beat: try}
 ::: interact choose wilt-theory
 pattern: E3-P1
 assesses: [E3.R1.a]
@@ -82,7 +84,7 @@ WATSON: That story fits every single clue! Now test it fairly.
 ::: interact probe vent-fair-test
 pattern: I1-P1
 assesses: [I1.R1.a]
-prompt: "Change ONLY Heater Air from the baseline to prove it dried the sprout."
+prompt: "Test Heater Air on the sprout, then pick what the trial shows."
 targetFactor: heater
 factors:
   - id: heater
@@ -100,7 +102,7 @@ baselineResult: "Leaf crisp and upright"
 outcomes:
   - when: { heater: on, water: full }
     result: "Leaves wilted fast"
-defaultResult: "Result unclear (two things changed)"
+defaultResult: "Mixed conditions — hard to tell which change caused it"
 conclusions:
   - { id: c_heater, text: "Heater air alone made the sprout wilt." }
   - { id: c_water, text: "Only empty water cups caused wilting." }

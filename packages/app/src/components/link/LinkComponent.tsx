@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { CompiledLinkConfigSchema, type CompiledLinkConfig } from "@dc/core";
 import { evaluateLink } from "@dc/engine";
 import type { ComponentHostProps } from "../../host/types.js";
+import { DemoPointer } from "../shared/DemoPointer.js";
 
 interface LinkEdge {
   from: string;
@@ -34,6 +35,7 @@ export const LinkComponent: React.FC<ComponentHostProps<CompiledLinkConfig>> = (
   config: rawConfig,
   mode,
   hidePrompt,
+  hintLevel,
   initialDraft,
   context,
   resolveText,
@@ -79,8 +81,11 @@ export const LinkComponent: React.FC<ComponentHostProps<CompiledLinkConfig>> = (
         style={{ padding: "1rem", background: "var(--comic-sky)" }}
         data-testid="link-demo-board"
       >
-        <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.5rem" }}>
-          Watson&apos;s worked example (Link Cause -&gt; Effect)
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--comic-cobalt)" }}>
+            Watson&apos;s worked example (Link Cause -&gt; Effect)
+          </div>
+          <DemoPointer label="Linked here" />
         </div>
         <div className="comic-panel-sm" style={{ padding: "0.75rem", fontWeight: 700 }}>
           Locked link: <strong>{nodeLabel(sol.from)}</strong> -&gt; <strong>{nodeLabel(sol.to)}</strong>
@@ -191,11 +196,9 @@ export const LinkComponent: React.FC<ComponentHostProps<CompiledLinkConfig>> = (
         </div>
       )}
 
-      {mode !== "review" && (
+      {mode !== "review" && pickedFrom && (
         <div style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--comic-muted)" }}>
-          {pickedFrom
-            ? `Selected "${nodeLabel(pickedFrom)}" — now tap its target card (or tap again to cancel).`
-            : "Tap any cause card first, then tap its effect card to connect them."}
+          Selected &ldquo;{nodeLabel(pickedFrom)}&rdquo; — now tap its target card (or tap again to cancel).
         </div>
       )}
 
@@ -265,7 +268,10 @@ export const LinkComponent: React.FC<ComponentHostProps<CompiledLinkConfig>> = (
         )}
       </div>
 
-      <div className="comic-panel-sm" style={{ padding: "0.8rem", background: "var(--comic-tint)" }}>
+      <div
+        className={`comic-panel-sm ${hintLevel >= 1 && hintLevel < 3 && !isReadOnly && context?.wrongIndices?.length ? "hint-target-highlight" : ""}`}
+        style={{ padding: "0.8rem", background: "var(--comic-tint)" }}
+      >
         <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "var(--comic-cobalt)", marginBottom: "0.45rem" }}>
           Connected Arrows ({edges.length} / {config.solution.length} needed):
         </div>
@@ -290,7 +296,12 @@ export const LinkComponent: React.FC<ComponentHostProps<CompiledLinkConfig>> = (
                   onClick={() => removeEdge(e.from, e.to)}
                   title={locked ? "Worked example locked" : "Tap to remove link"}
                 >
-                  {nodeLabel(e.from)} -&gt; {nodeLabel(e.to)}
+                  <span>{nodeLabel(e.from)}</span>
+                  <svg width="16" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ margin: "0 0.25rem", verticalAlign: "middle" }}>
+                    <line x1="1" y1="7" x2="15" y2="7" />
+                    <polyline points="10 2 16 7 10 12" />
+                  </svg>
+                  <span>{nodeLabel(e.to)}</span>
                   {locked ? " (Locked)" : isReadOnly ? (isValid ? " ✓" : " ✗") : " ×"}
                 </button>
               );

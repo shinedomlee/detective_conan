@@ -118,5 +118,17 @@ question: Whose pass?
       (d) => d.code === "CC-12" && d.message.includes("19 words")
     );
     expect(accuseQuestionWarn?.line).toBeGreaterThan(1);
+
+    const uiLeakSource = source.replace(
+      "Short line.",
+      "Tap \"Can't tell yet\" right now!"
+    );
+    const res3 = compileCasefile({ source: uiLeakSource, file: "lint3.case.md", registries });
+    expect(res3.ok).toBe(true);
+    expect(
+      res3.diagnostics.some(
+        (d) => d.code === "CC-12" && d.message.includes("which UI control to tap")
+      )
+    ).toBe(true);
   });
 });
